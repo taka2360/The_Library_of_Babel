@@ -1,0 +1,377 @@
+import * as THREE from 'three';
+import {
+  A, P, D, H, CEIL, HALL_HW, SHAFT_A, PASS_DOOR, STAIR_X, STAIR_Z, STAIR_R, lampPositions,
+} from '../world/layout';
+
+export const MAX_SCATTER = 24;
+
+const f = (x: number) => x.toFixed(5);
+
+const common = /* glsl */ `
+#define A_ ${f(A)}
+#define P_ ${f(P)}
+#define D_ ${f(D)}
+#define H_ ${f(H)}
+#define CEIL_ ${f(CEIL)}
+#define HHW ${f(HALL_HW)}
+#define SHAFT ${f(SHAFT_A)}
+#define PD0 ${f(PASS_DOOR.x0)}
+#define PD1 ${f(PASS_DOOR.x1)}
+#define PDH ${f(PASS_DOOR.h)}
+#define STX ${f(STAIR_X)}
+#define STZ ${f(STAIR_Z)}
+#define STR ${f(STAIR_R)}
+`;
+
+const vert = /* glsl */ `
+${common}
+attribute float aMat;
+attribute vec3 aBook;
+attribute float aAO;
+attribute vec4 aCell;
+attribute float aVar;
+varying vec3 vLocal;
+varying vec3 vWorld;
+varying vec3 vN;
+varying vec2 vUv;
+varying vec3 vBook;
+varying float vMat;
+varying float vAO;
+varying float vSeed;
+varying vec3 vCellOff;
+void main() {
+  vLocal = position;
+  vCellOff = aCell.xyz;
+  // 部屋ごとの小さな違い（置き忘れの本など）: 選ばれなかった小物は画面外へ
+  float pick = floor(fract(aCell.w * 7.31 + 0.17) * 12.0) + 1.0;
+  if (aVar > 0.5 && abs(aVar - pick) > 0.5) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
+  vec3 w = position + aCell.xyz;
+  vWorld = w;
+  vN = normal;
+  vUv = uv;
+  vBook = aBook;
+  vMat = aMat;
+  vAO = aAO;
+  vSeed = aCell.w;
+  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+}
+`;
+
+const frag = /* glsl */ `
+${common}
+uniform vec3 uLamp[2];
+uniform vec3 uLampColor;
+uniform float uLampPower;
+uniform float uLampEmissive;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+uniform float uDesat;
+uniform vec3 uScatterPos[${MAX_SCATTER}];
+uniform int uScatterCount;
+uniform float uScatter;
+uniform float uAmbient;
+uniform float uTime;
+uniform vec3 uHoverOff;
+uniform float uHoverId;
+varying vec3 vCellOff;
+varying vec3 vLocal;
+varying vec3 vWorld;
+varying vec3 vN;
+varying vec2 vUv;
+varying vec3 vBook;
+varying float vMat;
+varying float vAO;
+varying float vSeed;
+
+float h11(float p) { p = fract(p * .1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float h31(vec3 p3) { p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y) * p3.z); }
+float vnoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p *= 2.03; a *= 0.5; } return s; }
+
+// ── 開口部の可視判定（全室同一構造なので、壁はすべて既知の平面上にある）──
+float apX(vec3 q) { // 室とホールの境界 x = kP ± A。開口はホールの幅と天井の高さ
+  float zz = q.z - D_ * floor(q.z / D_ + 0.5);
+  float yy = q.y - H_ * floor(q.y / H_);
+  return smoothstep(HHW, HHW - 0.12, abs(zz)) * smoothstep(CEIL_ - 0.02, CEIL_ - 0.2, yy);
+}
+float apZ(vec3 q) { // ホールの側壁 z = ±HHW。小扉だけが開いている（ホール以外の場所では判定しない）
+  float xx = q.x - P_ * floor(q.x / P_);
+  if (xx < A_ || xx > P_ - A_) return 1.0;
+  float c = 0.5 * (PD0 + PD1), hw = 0.5 * (PD1 - PD0);
+  float yy = q.y - H_ * floor(q.y / H_);
+  return smoothstep(hw, hw - 0.08, abs(xx - c)) * smoothstep(PDH, PDH - 0.15, yy);
+}
+float apY(vec3 q) { // スラブ。換気孔と階段の吹き抜けだけが開いている
+  vec2 r = vec2(q.x - P_ * floor(q.x / P_ + 0.5), q.z - D_ * floor(q.z / D_ + 0.5));
+  float m = max(abs(r.x), max(abs(dot(r, vec2(0.5, 0.8660254))), abs(dot(r, vec2(0.5, -0.8660254)))));
+  float shaft = smoothstep(SHAFT, SHAFT - 0.15, m);
+  vec2 s = vec2(q.x - P_ * floor(q.x / P_) - STX, r.y - STZ);
+  float stair = smoothstep(STR, STR - 0.2, length(s)) * 0.5;
+  return max(shaft, stair);
+}
+float crossX(vec3 p, vec3 d, float c) { float t = (c - p.x) / d.x; return (t > 0.0 && t < 1.0) ? apX(p + d * t) : 1.0; }
+float crossZ(vec3 p, vec3 d, float c) { float t = (c - p.z) / d.z; return (t > 0.0 && t < 1.0) ? apZ(p + d * t) : 1.0; }
+float crossY(vec3 p, vec3 d, float c) { float t = (c - p.y) / d.y; return (t > 0.0 && t < 1.0) ? apY(p + d * t) : 1.0; }
+
+float visibility(vec3 p, vec3 l) {
+  vec3 d = l - p;
+  float v = 1.0;
+  v *= crossX(p, d, -P_ - A_); v *= crossX(p, d, -P_ + A_);
+  v *= crossX(p, d, -A_);      v *= crossX(p, d, A_);
+  v *= crossX(p, d, P_ - A_);  v *= crossX(p, d, P_ + A_);
+  v *= crossZ(p, d, HHW); v *= crossZ(p, d, -HHW);
+  v *= crossZ(p, d, D_ - HHW); v *= crossZ(p, d, -D_ + HHW);
+  v *= crossY(p, d, CEIL_ + 0.2); v *= crossY(p, d, -0.2);
+  v *= crossY(p, d, CEIL_ + 0.2 + H_); v *= crossY(p, d, -0.2 - H_);
+  return v;
+}
+
+struct Surf { vec3 albedo; float spec; float shin; vec3 specTint; float emissive; };
+
+vec3 leather(float hsh) {
+  float k = floor(hsh * 9.0);
+  vec3 c = vec3(0.24, 0.14, 0.08);
+  if (k < 1.0) c = vec3(0.30, 0.075, 0.05);       // 牛血色
+  else if (k < 2.0) c = vec3(0.40, 0.27, 0.11);  // 黄土
+  else if (k < 3.0) c = vec3(0.19, 0.20, 0.10);  // オリーブ
+  else if (k < 4.0) c = vec3(0.07, 0.15, 0.10);  // 瓶の緑
+  else if (k < 5.0) c = vec3(0.11, 0.12, 0.17);  // 灰青
+  else if (k < 6.0) c = vec3(0.055, 0.048, 0.042); // 黒
+  else if (k < 7.0) c = vec3(0.52, 0.46, 0.35);  // 羊皮紙
+  else if (k < 8.0) c = vec3(0.27, 0.16, 0.085); // 茶
+  return c;
+}
+
+Surf surface(int mat, vec3 p, vec3 n, vec3 V) {
+  Surf s;
+  s.spec = 0.04; s.shin = 12.0; s.specTint = vec3(1.0); s.emissive = 0.0;
+  float big = fbm(p * 1.7 + vSeed * 13.0);
+  if (mat == 0 || mat == 7) { // 漆喰・天井
+    float m = fbm(p * 3.1) * 0.6 + fbm(p * 17.0) * 0.4;
+    s.albedo = vec3(0.47, 0.43, 0.37) * (0.78 + 0.35 * m);
+    if (mat == 7) s.albedo *= 0.72;
+    s.spec = 0.03; s.shin = 6.0;
+  } else if (mat == 1 || mat == 8) { // 木
+    vec3 q = p * vec3(5.0, 0.6, 5.0);
+    float g = fbm(q + fbm(p * 2.0) * 2.0);
+    float rings = 0.5 + 0.5 * sin(g * 28.0);
+    vec3 base = mat == 1 ? vec3(0.20, 0.12, 0.068) : vec3(0.095, 0.058, 0.036);
+    s.albedo = base * (0.75 + 0.35 * rings) * (0.85 + 0.3 * fbm(p * 9.0));
+    s.spec = mat == 1 ? 0.22 : 0.14; s.shin = 34.0; s.specTint = vec3(1.0, 0.92, 0.8);
+  } else if (mat == 2) { // 本
+    float id = floor(vBook.x * 640.0 + 0.5);
+    float hb = h21(vec2(id * 1.37 + 0.11, vSeed * 917.0 + 3.0));
+    float hb2 = h21(vec2(id * 3.11, vSeed * 211.0 + 9.0));
+    vec3 c = leather(hb);
+    float wear = vBook.y;
+    c *= 0.75 + 0.45 * hb2;
+    c = mix(c, vec3(dot(c, vec3(0.333))), 0.25 + wear * 0.3);
+    int kind = int(vBook.z + 0.5);
+    s.spec = 0.08; s.shin = 18.0;
+    if (kind == 1) { // 背表紙
+      float y = vUv.y;
+      float band = 0.0;
+      float nb = floor(hb2 * 3.0) + 2.0;
+      for (int i = 0; i < 5; i++) {
+        if (float(i) >= nb) break;
+        float yc = 0.12 + float(i) * (0.76 / (nb - 1.0));
+        band = max(band, smoothstep(0.012, 0.004, abs(y - yc)));
+      }
+      // 題の札（判読できない 25 記号の痕跡）
+      float lab = step(0.6, y) * step(y, 0.76) * step(0.18, vUv.x) * step(vUv.x, 0.82);
+      float glyph = step(0.55, h21(floor(vec2(vUv.x * 7.0, y * 60.0)) + id)) * step(0.64, y) * step(y, 0.72) * step(0.3, vUv.x) * step(vUv.x, 0.7);
+      vec3 gilt = vec3(0.42, 0.31, 0.13);
+      c = mix(c, c * 0.55, lab * step(0.5, hb2));
+      c = mix(c, gilt, max(band, glyph) * (1.0 - wear * 0.6));
+      s.spec = mix(0.08, 0.5, max(band, glyph)); s.shin = mix(18.0, 50.0, band);
+      s.specTint = mix(vec3(1.0), vec3(1.0, 0.8, 0.45), band);
+      // 擦り切れ
+      float edge = smoothstep(0.08, 0.0, min(vUv.x, 1.0 - vUv.x)) + smoothstep(0.04, 0.0, min(y, 1.0 - y));
+      c = mix(c, c * 1.5 + 0.04, edge * wear * 0.6);
+      c *= 0.85 + 0.3 * vnoise(vec3(vUv * vec2(8.0, 40.0), id));
+    } else if (kind == 4) { // 開いた頁: 紙と、判読できない細かな文字の列
+      vec2 q = vUv * vec2(1.0, 1.0);
+      float margin = step(0.018, q.x) * step(q.x, 0.172) * step(0.02, q.y) * step(q.y, 0.25);
+      float row = step(0.45, fract(q.y * 160.0));
+      float ch = step(0.3, h21(floor(vec2(q.x * 520.0, q.y * 160.0)) + id));
+      c = vec3(0.50, 0.44, 0.33) * (0.9 + 0.1 * vnoise(vec3(q * 30.0, id)));
+      c *= 1.0 - 0.45 * margin * row * ch;
+      s.spec = 0.03;
+    } else if (kind == 2) { // 天地＝紙の小口
+      c = mix(vec3(0.42, 0.37, 0.28), c, 0.25) * (0.8 + 0.2 * sin(p.x * 900.0 + p.z * 900.0));
+    }
+    s.albedo = c;
+  } else if (mat == 3) { // 真鍮
+    s.albedo = vec3(0.10, 0.075, 0.04) * (0.7 + 0.5 * big);
+    s.spec = 0.9; s.shin = 46.0; s.specTint = vec3(0.95, 0.72, 0.38);
+  } else if (mat == 4) { // ランプ
+    s.albedo = vec3(0.0);
+    s.emissive = 1.0;
+  } else if (mat == 5) { // 床石
+    vec2 t = p.xz / 0.62;
+    vec2 cell = floor(t), fr = fract(t);
+    float grout = smoothstep(0.0, 0.025, fr.x) * smoothstep(1.0, 0.975, fr.x) * smoothstep(0.0, 0.025, fr.y) * smoothstep(1.0, 0.975, fr.y);
+    float tv = h21(cell + vSeed * 31.0);
+    vec3 c = mix(vec3(0.15, 0.14, 0.125), vec3(0.24, 0.21, 0.18), tv);
+    c *= 0.8 + 0.4 * fbm(p * 6.0);
+    s.albedo = c * mix(0.35, 1.0, grout);
+    s.spec = 0.35 * grout * (0.6 + 0.4 * fbm(p * 2.5)); s.shin = 70.0;
+  } else if (mat == 6) { // 鏡
+    s.albedo = vec3(0.012);
+    s.spec = 1.4; s.shin = 400.0;
+  } else if (mat == 9) { // 遠景の本の壁
+    float u = vUv.x, y = vUv.y;
+    float sh = floor((y - 0.1) / 0.48);
+    float yi = (y - 0.1) - sh * 0.48;
+    float bx = u / 0.045 + h11(sh + vBook.x * 7.0) * 3.0;
+    float id = floor(bx);
+    float hb = h21(vec2(id, sh * 13.0 + vBook.x * 5.0 + vSeed * 40.0));
+    float hgt = 0.27 + 0.13 * h11(id * 3.7 + sh);
+    vec3 c = leather(hb) * (0.8 + 0.4 * h11(id + 7.0));
+    float gap = smoothstep(hgt, hgt - 0.01, yi);
+    float seam = smoothstep(0.0, 0.08, fract(bx)) * smoothstep(1.0, 0.92, fract(bx));
+    c *= mix(0.08, 1.0, gap) * mix(0.4, 1.0, seam);
+    if (yi < 0.025) c = vec3(0.17, 0.1, 0.06);
+    s.albedo = c;
+  } else { // 石
+    float m = fbm(p * 2.3) * 0.7 + fbm(p * 21.0) * 0.3;
+    s.albedo = vec3(0.34, 0.31, 0.27) * (0.7 + 0.45 * m);
+    s.spec = 0.05; s.shin = 10.0;
+  }
+  return s;
+}
+
+void lampContrib(vec3 p, vec3 n, vec3 V, vec3 l, bool test, inout vec3 diff, inout vec3 spec, inout float bounce, float shin) {
+  vec3 L = l - p;
+  float d2 = dot(L, L);
+  float d = sqrt(d2);
+  if (d > 16.0) return;
+  float vis = test ? visibility(p, l) : 1.0;
+  if (vis <= 0.001) return;
+  vec3 Ld = L / d;
+  float att = uLampPower / (d2 + 0.25) * smoothstep(16.0, 9.0, d) * vis;
+  float ndl = max(dot(n, Ld), 0.0);
+  diff += att * ndl;
+  vec3 hv = normalize(Ld + V);
+  spec += att * ndl * pow(max(dot(n, hv), 0.0), shin) * (shin + 8.0) / 25.0;
+  bounce += att;
+}
+
+void main() {
+  int mat = int(vMat + 0.5);
+  vec3 n = normalize(vN);
+  vec3 V = normalize(cameraPosition - vWorld);
+  vec3 p = vLocal;
+  Surf s = surface(mat, p, n, V);
+
+  vec3 col;
+  float dist = length(cameraPosition - vWorld);
+  if (s.emissive > 0.0) {
+    // ランプの果実: 縁が少し暗く、中心が明るい
+    float rim = pow(max(dot(n, V), 0.0), 0.6);
+    float vein = 0.85 + 0.15 * fbm(p * 40.0);
+    col = uLampColor * uLampColor * uLampEmissive * (0.5 + 0.9 * rim) * vein;
+  } else {
+    vec3 l0 = uLamp[0], l1 = uLamp[1];
+    bool inPassage = p.z > HHW + 0.005 && p.x > A_ + 1.0;
+    bool inHall = !inPassage && p.x > A_ - 0.01;
+    vec3 dd = vec3(0.0), sp = vec3(0.0); float bb = 0.0;
+    if (inPassage) {
+      lampContrib(p, n, V, l0, true, dd, sp, bb, s.shin);
+      lampContrib(p, n, V, l1, true, dd, sp, bb, s.shin);
+      lampContrib(p, n, V, l0 + vec3(P_, 0, 0), true, dd, sp, bb, s.shin);
+      lampContrib(p, n, V, l1 + vec3(P_, 0, 0), true, dd, sp, bb, s.shin);
+      lampContrib(p, n, V, l0 + vec3(0, 0, D_), true, dd, sp, bb, s.shin);
+      lampContrib(p, n, V, l1 + vec3(0, 0, D_), true, dd, sp, bb, s.shin);
+      lampContrib(p, n, V, l0 + vec3(P_, 0, D_), true, dd, sp, bb, s.shin);
+      lampContrib(p, n, V, l1 + vec3(P_, 0, D_), true, dd, sp, bb, s.shin);
+    } else if (inHall) {
+      lampContrib(p, n, V, l0, true, dd, sp, bb, s.shin);
+      lampContrib(p, n, V, l1, true, dd, sp, bb, s.shin);
+      lampContrib(p, n, V, l0 + vec3(P_, 0, 0), true, dd, sp, bb, s.shin);
+      lampContrib(p, n, V, l1 + vec3(P_, 0, 0), true, dd, sp, bb, s.shin);
+    } else {
+      lampContrib(p, n, V, l0, false, dd, sp, bb, s.shin);
+      lampContrib(p, n, V, l1, false, dd, sp, bb, s.shin);
+      lampContrib(p, n, V, l0 + vec3(P_, 0, 0), true, dd, sp, bb, s.shin);
+      lampContrib(p, n, V, l1 + vec3(P_, 0, 0), true, dd, sp, bb, s.shin);
+      lampContrib(p, n, V, l0 - vec3(P_, 0, 0), true, dd, sp, bb, s.shin);
+      lampContrib(p, n, V, l1 - vec3(P_, 0, 0), true, dd, sp, bb, s.shin);
+      for (int k = -2; k <= 2; k++) {
+        if (k == 0) continue;
+        vec3 o = vec3(0.0, float(k) * H_, 0.0);
+        lampContrib(p, n, V, l0 + o, true, dd, sp, bb, s.shin);
+        lampContrib(p, n, V, l1 + o, true, dd, sp, bb, s.shin);
+      }
+    }
+    float ao = vAO;
+    float aoD = mix(1.0, ao, 0.65);
+    vec3 albedo = s.albedo;
+    // 擬似的な間接光（周囲の明るさに比例、向きを問わない）＋ごく弱い環境光
+    vec3 indirect = uLampColor * (bb * 0.1 + uAmbient) * ao * ao;
+    col = albedo * (uLampColor * dd * aoD + indirect);
+    col += sp * s.spec * s.specTint * uLampColor * aoD;
+    if (mat == 6) {
+      // 鏡: 映り込みの代わりに、暗い琥珀色のぼんやりした奥行き
+      vec3 r = reflect(-V, n);
+      float g = fbm(vec3(r.xy * 3.0, r.z * 3.0) + vWorld * 0.3);
+      col += uLampColor * (0.004 + 0.014 * g) * (0.3 + bb * 0.25);
+    }
+  }
+
+  if (mat == 2 && uHoverId >= 0.0 && abs(floor(vBook.x * 640.0 + 0.5) - uHoverId) < 0.5 && distance(vCellOff, uHoverOff) < 0.01) {
+    col = col * 1.7 + uLampColor * 0.012 * (0.6 + 0.4 * sin(uTime * 3.0));
+  }
+
+  // ── 大気: ランプの周りの光の散乱（点光源の単一散乱の解析解）──
+  vec3 rd = (vWorld - cameraPosition) / max(dist, 1e-4);
+  float scat = 0.0;
+  for (int i = 0; i < ${MAX_SCATTER}; i++) {
+    if (i >= uScatterCount) break;
+    vec3 oc = cameraPosition - uScatterPos[i];
+    float b = dot(rd, oc);
+    float h2 = max(dot(oc, oc) - b * b, 0.004);
+    float h = sqrt(h2);
+    scat += (atan((dist + b) / h) - atan(b / h)) / h;
+  }
+  float fogF = 1.0 - exp(-dist * uFogDensity);
+  float fogE = s.emissive > 0.0 ? fogF * 0.55 : fogF;
+  float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = mix(col, vec3(l), fogF * uDesat);
+  col = mix(col, uFogColor, fogE);
+  col += uLampColor * scat * uScatter;
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+export function createLibraryMaterial() {
+  const lamps = lampPositions().map((p) => new THREE.Vector3(...p));
+  const scatter = Array.from({ length: MAX_SCATTER }, () => new THREE.Vector3());
+  return new THREE.ShaderMaterial({
+    vertexShader: vert,
+    fragmentShader: frag,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uLamp: { value: lamps },
+      uLampColor: { value: new THREE.Color(1.0, 0.74, 0.46) },
+      uLampPower: { value: 1.25 },
+      uLampEmissive: { value: 2.6 },
+      uFogColor: { value: new THREE.Color(0.006, 0.0048, 0.0036) },
+      uFogDensity: { value: 0.036 },
+      uDesat: { value: 0.75 },
+      uScatterPos: { value: scatter },
+      uScatterCount: { value: 0 },
+      uScatter: { value: 0.006 },
+      uAmbient: { value: 0.009 },
+      uTime: { value: 0 },
+      uHoverOff: { value: new THREE.Vector3() },
+      uHoverId: { value: -1 },
+    },
+  });
+}

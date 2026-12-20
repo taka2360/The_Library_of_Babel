@@ -1,0 +1,4 @@
+# Cloudflare Pages の設定。`npm run deploy` でビルドして dist/ をアップロードする。
+name = "library-of-babel"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"

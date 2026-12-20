@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>バベルの図書館</title>
+  <style>
+    :root { --ink: #d9cfbf; --dim: #8c8272; }
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: var(--ink);
+      font-family: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP", "Times New Roman", serif; }
+    canvas#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    #title { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: radial-gradient(ellipse at center, rgba(0,0,0,.35), rgba(0,0,0,.85)); cursor: pointer; transition: opacity 1.2s ease; z-index: 5; overflow-y: auto; padding: 24px 0; box-sizing: border-box; }
+    #title.hidden { opacity: 0; pointer-events: none; }
+    #title h1 { font-weight: 400; letter-spacing: .6em; font-size: 28px; margin: 0 0 28px; padding-left: .6em; }
+    #title .quote { max-width: 34em; font-size: 13px; line-height: 2.1; color: var(--dim); text-align: center; letter-spacing: .08em; }
+    #title .enter { margin-top: 44px; font-size: 12px; letter-spacing: .4em; color: var(--ink); opacity: .8; }
+    #title .keys { margin-top: 18px; font-size: 11px; letter-spacing: .15em; color: var(--dim); }
+    #loading { margin-top: 44px; font-size: 11px; letter-spacing: .3em; color: var(--dim); }
+    #loc { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); font-size: 12px; letter-spacing: .35em;
+      color: rgba(217,207,191,.55); pointer-events: none; z-index: 2; white-space: nowrap; }
+    #perf { position: fixed; left: 10px; top: 10px; font: 11px/1.5 ui-monospace, Consolas, monospace; color: #9f9; background: rgba(0,0,0,.5);
+      padding: 6px 8px; z-index: 3; white-space: pre; display: none; }
+    #cross { position: fixed; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; border-radius: 50%;
+      background: rgba(230,220,200,.35); pointer-events: none; z-index: 2; }
+    #hint { position: fixed; left: 50%; top: calc(50% + 26px); transform: translateX(-50%); font-size: 11px; letter-spacing: .3em;
+      color: rgba(230,220,200,.6); pointer-events: none; z-index: 2; opacity: 0; transition: opacity .25s; white-space: nowrap; }
+    #mobile button { margin-top: 1.6em; background: none; border: 1px solid rgba(217,207,191,.5); color: var(--ink); font: inherit; letter-spacing: .3em; padding: .7em 1.4em; }
+    #mobile { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 2em;
+      background: #000; z-index: 10; line-height: 2; letter-spacing: .1em; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+  <div id="cross"></div>
+  <div id="loc"></div>
+  <div id="perf"></div>
+  <div id="hint">クリック / E　本を手に取る</div>
+  <div id="title">
+    <h1>バベルの図書館</h1>
+    <div class="quote">宇宙（ほかの者たちは図書館と呼ぶ）は、不定の、おそらくは無限の数の六角形の回廊で成り立っている。<br>中央には大きな換気孔があり、低い手すりで囲まれている。</div>
+    <div id="loading">準備しています…</div>
+    <div class="enter" style="display:none">クリックして入る</div>
+    <div class="keys" style="display:none">WASD 移動 · Shift 早歩き · マウス 視点 · クリック / E 本を読む · M マップ · F 本を探す · 階段は入口から螺旋に沿って歩く · F3 計測 · Esc 一時停止</div>
+  </div>
+  <div id="mobile" style="flex-direction:column">この図書館は PC のブラウザで歩くために作られています。<br>キーボードとマウスのある環境で開いてください。<br><button id="mobile-map">マップだけを見る</button></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

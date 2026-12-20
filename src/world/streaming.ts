@@ -1,0 +1,90 @@
+import * as THREE from 'three';
+import { P, D, H, hash01, lampPositions } from './layout';
+import { MAX_SCATTER } from '../render/libraryMaterial';
+
+// プレイヤーの基準セルのまわりに、3 段階の詳細度のセルをインスタンス描画で並べる。
+//   0: 近景（本 1 冊ずつ）  1: 中景（本棚は一枚板）  2: 換気孔越しの遠景（縁と手すりだけ）
+
+interface Slot { dr: number; dq: number; dz: number; lod: 0 | 1 | 2 }
+
+const SHAFT_FAR = 48;
+
+function layoutSlots(): Slot[] {
+  const map = new Map<string, Slot>();
+  const put = (dr: number, dq: number, dz: number, lod: 0 | 1 | 2) => {
+    const k = `${dr},${dq},${dz}`;
+    const old = map.get(k);
+    if (!old || old.lod > lod) map.set(k, { dr, dq, dz, lod });
+  };
+  // 換気孔の柱
+  for (let dz = -SHAFT_FAR; dz <= SHAFT_FAR; dz++) put(0, 0, dz, Math.abs(dz) <= 7 ? 1 : 2);
+  // 同じ階: 回廊方向に長く、横通路方向にも
+  for (let dr = -14; dr <= 14; dr++) put(dr, 0, 0, 1);
+  for (let dq = -9; dq <= 9; dq++) { put(0, dq, 0, 1); put(-1, dq, 0, 1); }
+  for (let dz = -1; dz <= 1; dz++) for (let dr = -5; dr <= 5; dr++) put(dr, 0, dz, 1);
+  for (let dr = -2; dr <= 2; dr++) for (let dq = -1; dq <= 1; dq++) put(dr, dq, 0, 1);
+  // 近景
+  for (let dr = -1; dr <= 1; dr++) for (let dq = -1; dq <= 1; dq++) put(dr, dq, 0, 0);
+  for (let dr = -1; dr <= 1; dr++) { put(dr, 0, 1, 0); put(dr, 0, -1, 0); }
+  for (const dz of [-3, -2, 2, 3]) put(0, 0, dz, 0);
+  return [...map.values()];
+}
+
+export class LibraryStreamer {
+  meshes: THREE.Mesh[] = [];
+  private attrs: THREE.InstancedBufferAttribute[] = [];
+  private slots = layoutSlots();
+  private lampLocal = lampPositions().map((p) => new THREE.Vector3(...p));
+  private key = '';
+
+  constructor(geos: THREE.BufferGeometry[], material: THREE.ShaderMaterial) {
+    geos.forEach((g, lod) => {
+      const ig = new THREE.InstancedBufferGeometry();
+      ig.index = g.index;
+      for (const name in g.attributes) ig.setAttribute(name, g.attributes[name]);
+      const max = this.slots.filter((s) => s.lod === lod).length + 4;
+      const attr = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4);
+      attr.setUsage(THREE.DynamicDrawUsage);
+      ig.setAttribute('aCell', attr);
+      ig.instanceCount = 0;
+      const mesh = new THREE.Mesh(ig, material);
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
+      this.meshes.push(mesh);
+      this.attrs.push(attr);
+    });
+  }
+
+  /** 基準セル (q, r, z) が変わったときだけインスタンスを書き換える */
+  update(q: number, r: number, z: number) {
+    const key = `${q},${r},${z}`;
+    if (key === this.key) return;
+    this.key = key;
+    const counts = [0, 0, 0];
+    for (const s of this.slots) {
+      const a = this.attrs[s.lod];
+      const i = counts[s.lod]++;
+      a.setXYZW(i, s.dr * P, s.dz * H, s.dq * D, hash01(q + s.dq, r + s.dr, z + s.dz, 77));
+    }
+    this.attrs.forEach((a, lod) => {
+      a.needsUpdate = true;
+      (this.meshes[lod].geometry as THREE.InstancedBufferGeometry).instanceCount = counts[lod];
+    });
+  }
+
+  /** カメラに近いランプを散乱計算用に選ぶ */
+  scatterLamps(cam: THREE.Vector3, out: THREE.Vector3[]): number {
+    const cand: { p: THREE.Vector3; d: number }[] = [];
+    for (let dz = -5; dz <= 5; dz++) for (let dr = -2; dr <= 2; dr++) for (let dq = 0; dq <= 0; dq++) {
+      if (Math.abs(dz) > 1 && (dr !== 0 || dq !== 0)) continue;
+      for (const l of this.lampLocal) {
+        const p = new THREE.Vector3(l.x + dr * P, l.y + dz * H, l.z + dq * D);
+        cand.push({ p, d: p.distanceToSquared(cam) });
+      }
+    }
+    cand.sort((a, b) => a.d - b.d);
+    const n = Math.min(MAX_SCATTER, cand.length);
+    for (let i = 0; i < n; i++) out[i].copy(cand[i].p);
+    return n;
+  }
+}

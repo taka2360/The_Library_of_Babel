@@ -30,14 +30,26 @@ function layoutSlots(): Slot[] {
   return [...map.values()];
 }
 
+// セル 1 つ分（室＋ホール＋横通路、上のスラブと階段まで）を包む箱。セル局所座標
+const CELL_BOX = new THREE.Box3(new THREE.Vector3(-4.3, -0.5, -4.4), new THREE.Vector3(P - 3.4, H + 0.6, D - 1.5));
+
 export class LibraryStreamer {
+  /** 描画するメッシュ（深度の前処理パス用と本描画用） */
   meshes: THREE.Mesh[] = [];
+  private geos: THREE.InstancedBufferGeometry[] = [];
   private attrs: THREE.InstancedBufferAttribute[] = [];
   private slots = layoutSlots();
+  private seeds = new Float32Array(this.slots.length);
   private lampLocal = lampPositions().map((p) => new THREE.Vector3(...p));
   private key = '';
+  private frustum = new THREE.Frustum();
+  private projView = new THREE.Matrix4();
+  private box = new THREE.Box3();
+  private off = new THREE.Vector3();
+  private visible = new Uint8Array(this.slots.length);
+  private dirty = true;
 
-  constructor(geos: THREE.BufferGeometry[], material: THREE.ShaderMaterial) {
+  constructor(geos: THREE.BufferGeometry[], material: THREE.ShaderMaterial, depthMaterial: THREE.ShaderMaterial) {
     geos.forEach((g, lod) => {
       const ig = new THREE.InstancedBufferGeometry();
       ig.index = g.index;
@@ -47,28 +59,51 @@ export class LibraryStreamer {
       attr.setUsage(THREE.DynamicDrawUsage);
       ig.setAttribute('aCell', attr);
       ig.instanceCount = 0;
+      // 同じジオメトリを 2 回描く: 先に深度だけ（renderOrder -1）、次に色を LEQUAL で
+      const pre = new THREE.Mesh(ig, depthMaterial);
+      pre.renderOrder = -1;
       const mesh = new THREE.Mesh(ig, material);
-      mesh.frustumCulled = false;
-      mesh.matrixAutoUpdate = false;
-      this.meshes.push(mesh);
+      for (const m of [pre, mesh]) {
+        m.frustumCulled = false;
+        m.matrixAutoUpdate = false;
+        this.meshes.push(m);
+      }
+      this.geos.push(ig);
       this.attrs.push(attr);
     });
   }
 
-  /** 基準セル (q, r, z) が変わったときだけインスタンスを書き換える */
+  /** 基準セル (q, r, z) が変わったときだけ、部屋ごとの乱数を求め直す */
   update(q: number, r: number, z: number) {
     const key = `${q},${r},${z}`;
     if (key === this.key) return;
     this.key = key;
+    this.slots.forEach((s, i) => { this.seeds[i] = hash01(q + s.dq, r + s.dr, z + s.dz, 77); });
+    this.dirty = true;
+  }
+
+  /** 視錐台に入るセルだけをインスタンスとして並べる（見えないセルの頂点処理を省く） */
+  cull(camera: THREE.Camera) {
+    camera.updateMatrixWorld();
+    this.projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.projView);
+    let changed = this.dirty;
+    this.slots.forEach((s, i) => {
+      this.off.set(s.dr * P, s.dz * H, s.dq * D);
+      this.box.copy(CELL_BOX).translate(this.off);
+      const v = this.frustum.intersectsBox(this.box) ? 1 : 0;
+      if (v !== this.visible[i]) { this.visible[i] = v; changed = true; }
+    });
+    if (!changed) return;
+    this.dirty = false;
     const counts = [0, 0, 0];
-    for (const s of this.slots) {
-      const a = this.attrs[s.lod];
-      const i = counts[s.lod]++;
-      a.setXYZW(i, s.dr * P, s.dz * H, s.dq * D, hash01(q + s.dq, r + s.dr, z + s.dz, 77));
-    }
+    this.slots.forEach((s, i) => {
+      if (!this.visible[i]) return;
+      this.attrs[s.lod].setXYZW(counts[s.lod]++, s.dr * P, s.dz * H, s.dq * D, this.seeds[i]);
+    });
     this.attrs.forEach((a, lod) => {
       a.needsUpdate = true;
-      (this.meshes[lod].geometry as THREE.InstancedBufferGeometry).instanceCount = counts[lod];
+      this.geos[lod].instanceCount = counts[lod];
     });
   }
 

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { A, P, D, H, HALL_HW, SHELF_WALLS } from './world/layout';
 import { buildCell, buildShaftCell, buildExtras } from './world/cell';
-import { createLibraryMaterial } from './render/libraryMaterial';
+import { createLibraryMaterial, createDepthPrepassMaterial } from './render/libraryMaterial';
 import { bakeAO } from './render/bake';
 import { LibraryStreamer } from './world/streaming';
 import { Post, Quality } from './render/post';
@@ -160,7 +160,7 @@ async function init() {
   full = mergeGeometries([full, buildExtras()])!;
   const tBake = performance.now() - t0 - tBuild;
   console.info(`[babel] gpu="${gpu}" quality=${post.quality} verts full=${full.attributes.position.count} low=${low.attributes.position.count} shaft=${shaft.attributes.position.count} build=${tBuild.toFixed(0)}ms bake=${tBake.toFixed(0)}ms`);
-  streamer = new LibraryStreamer([full, low, shaft], material);
+  streamer = new LibraryStreamer([full, low, shaft], material, createDepthPrepassMaterial());
   streamer.meshes.forEach((m) => scene.add(m));
   ui.loading.style.display = 'none';
   ui.enter.style.display = '';
@@ -331,6 +331,7 @@ function frame() {
     }
     streamer.update(player.q, player.r, player.z);
     player.applyCamera(camera);
+    streamer.cull(camera);
     material.uniforms.uScatterCount.value = streamer.scatterLamps(camera.position, scatterTmp);
     material.uniforms.uTime.value = t;
     const du = (dust.material as THREE.ShaderMaterial).uniforms;

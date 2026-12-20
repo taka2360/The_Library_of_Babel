@@ -15,7 +15,7 @@ PC のブラウザ向け（WebGL2）。スマホではマップだけを見ら�
 npm install
 npm run dev        # http://localhost:5173/
 npm run build      # dist/ に出力
-npm run pages:dev  # Cloudflare Pages と同じ環境で確認
+npm run cf:dev     # Cloudflare と同じ環境で確認
 ```
 
 ## 操作
@@ -28,4 +28,4 @@ Vite + TypeScript + three.js。外部の画像・音声ファイルは使わず�
 
 ## デプロイ
 
-Cloudflare Pages の GitHub 連携。ビルドコマンド `npm run build`、出力ディレクトリ `dist`。
+Cloudflare Workers（静的アセット）の GitHub 連携。ビルドコマンド `npm run build`、デプロイコマンド `npx wrangler deploy`（設定は wrangler.toml）。

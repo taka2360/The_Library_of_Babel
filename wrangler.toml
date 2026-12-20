@@ -1,4 +1,8 @@
-# Cloudflare Pages の設定。`npm run deploy` でビルドして dist/ をアップロードする。
-name = "library-of-babel"
-pages_build_output_dir = "dist"
+# Cloudflare Workers（静的アセット）の設定。
+# GitHub 連携（Workers Builds）では、ビルド `npm run build` のあと `npx wrangler deploy` で dist/ を配信する。
+# name はダッシュボードの Worker 名と一致している必要がある。
+name = "the-library-of-babel"
 compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./dist"

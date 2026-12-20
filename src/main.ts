@@ -252,7 +252,7 @@ function foundTarget(f: Found) {
   const i = f.res.info;
   const lx = axisLog(i.dr, P), lz = axisLog(i.dq, D), ly = axisLog(i.dz, H);
   map.target = {
-    sx: i.dr.sign, lx, sz: i.dq.sign, lz, ld: logHypot([lx, lz, ly]),
+    sx: i.dr.sign, lx, sz: i.dq.sign, lz, sy: i.dz.sign, ly, ld: logHypot([lx, lz, ly]),
     floorText: i.dz.sign === 0 ? '同じ階' : `${i.dz.sign > 0 ? '上' : '下'}へ 10^${i.dz.log.toFixed(i.dz.log < 10 ? 1 : 0)} 階`,
   };
 }

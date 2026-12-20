@@ -23,6 +23,9 @@ const common = /* glsl */ `
 #define STR ${f(STAIR_R)}
 `;
 
+// 本の番号・材質・部屋の乱数・セルの位置は面の中で一定の値なので flat で渡す。
+// 補間すると画素ごとにごくわずかな誤差が乗り、それをハッシュに通すと増幅されて、
+// 一部の本の背が画素ごとに別の色になる縦縞（z-fighting のように見える）になっていた。
 const vert = /* glsl */ `
 ${common}
 attribute float aMat;
@@ -34,11 +37,11 @@ varying vec3 vLocal;
 varying vec3 vWorld;
 varying vec3 vN;
 varying vec2 vUv;
-varying vec3 vBook;
-varying float vMat;
+flat varying vec3 vBook;
+flat varying float vMat;
 varying float vAO;
-varying float vSeed;
-varying vec3 vCellOff;
+flat varying float vSeed;
+flat varying vec3 vCellOff;
 // 深度の前処理パスと本描画で gl_Position をビット単位で一致させる（深度テストを LEQUAL で通すため）
 invariant gl_Position;
 void main() {
@@ -75,15 +78,15 @@ uniform float uAmbient;
 uniform float uTime;
 uniform vec3 uHoverOff;
 uniform float uHoverId;
-varying vec3 vCellOff;
+flat varying vec3 vCellOff;
 varying vec3 vLocal;
 varying vec3 vWorld;
 varying vec3 vN;
 varying vec2 vUv;
-varying vec3 vBook;
-varying float vMat;
+flat varying vec3 vBook;
+flat varying float vMat;
 varying float vAO;
-varying float vSeed;
+flat varying float vSeed;
 
 float h11(float p) { p = fract(p * .1031); p *= p + 33.33; p *= p + p; return fract(p); }
 float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }

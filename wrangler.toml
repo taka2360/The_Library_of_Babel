@@ -6,3 +6,7 @@ compatibility_date = "2026-12-01"
 
 [assets]
 directory = "./dist"
+
+# main 以外のブランチのビルドは `npx wrangler preview` でプレビューを作る。そのために必要な（空でよい）ブロック。
+# アセットや互換性の設定は上のトップレベルのものがそのまま使われる。
+[previews]

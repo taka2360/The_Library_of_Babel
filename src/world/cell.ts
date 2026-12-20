@@ -12,6 +12,11 @@ import { Geo, M, wallFrame, local, at, hexPoint, hexPoly } from './geo';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const HALL_X0 = A, HALL_X1 = A + 4.0;
+/** 室の開口の袖壁・楣はホール側へ 0.3 張り出す。ホールの側壁はその先から始める（面が重ならないように） */
+const JAMB = 0.3;
+const WALL_X0 = HALL_X0 + JAMB, WALL_X1 = HALL_X1 - JAMB;
+/** 扉枠の幅と奥行き。奥行きは壁厚 (0.3) より少し深くして、両側の壁面から枠が 2cm 浮き出るように */
+const FRAME_W = 0.07, FRAME_D = 0.34;
 
 export interface BookRec {
   wall: number; shelf: number; vol: number;
@@ -86,9 +91,11 @@ function railing(g: Geo, lod: 0 | 1 | 2) {
     if (lod === 0) g.cylinder(ax, az, 0.1, RAIL_H + 0.04, 0.03, 8, M.BRASS);
     else g.box(at(ax, (0.1 + RAIL_H) / 2, az), 0.05, RAIL_H - 0.1, 0.05, M.BRASS);
     // 笠木と下の横桟
-    beam(g, v(ax, RAIL_H, az), v(bx, RAIL_H, bz), 0.06, 0.035, M.BRASS);
+    // 角柱の半径ぶん短くして、隣の辺の桟と角で重ならないように（z-fighting 防止）
+    const ex = (bx - ax) / Math.hypot(bx - ax, bz - az) * 0.028, ez = (bz - az) / Math.hypot(bx - ax, bz - az) * 0.028;
+    beam(g, v(ax + ex, RAIL_H, az + ez), v(bx - ex, RAIL_H, bz - ez), 0.06, 0.035, M.BRASS);
     if (lod === 0) {
-      beam(g, v(ax, 0.2, az), v(bx, 0.2, bz), 0.025, 0.025, M.BRASS);
+      beam(g, v(ax + ex, 0.2, az + ez), v(bx - ex, 0.2, bz - ez), 0.025, 0.025, M.BRASS);
       for (let k = 1; k < 8; k++) {
         const s = k / 8;
         const x = ax + (bx - ax) * s, z = az + (bz - az) * s;
@@ -116,9 +123,10 @@ function shelfWall(g: Geo, wi: number, phi: number, lod: 0 | 1, seed: number) {
     for (const sx of [-1, 1]) g.box(local(F, sx * (iw + up / 2), topY / 2, SHELF_DEPTH / 2), up, topY, SHELF_DEPTH, M.WOOD, { fine: 0.3 });
     for (let k = 0; k <= SHELF_LEVELS; k++) {
       const y = SHELF_BASE + k * SHELF_PITCH;
-      g.box(local(F, 0, y - 0.0125, SHELF_DEPTH / 2), SHELF_INNER_W, 0.025, SHELF_DEPTH - 0.01, M.WOOD, { fine: 0.25 });
+      g.box(local(F, 0, y - 0.0125, SHELF_DEPTH / 2), SHELF_INNER_W + 0.004, 0.025, SHELF_DEPTH - 0.01, M.WOOD, { fine: 0.25 });
     }
-    g.box(local(F, 0, SHELF_BASE / 2, SHELF_DEPTH / 2 + 0.01), SHELF_INNER_W + up * 2, SHELF_BASE, SHELF_DEPTH, M.WOOD);
+    // 台輪は最下段の棚板の下まで（上面が棚板と同じ高さで重ならないように）。幅も側板より少し広く
+    g.box(local(F, 0, (SHELF_BASE - 0.025) / 2, SHELF_DEPTH / 2 + 0.01), SHELF_INNER_W + up * 2 + 0.03, SHELF_BASE - 0.025, SHELF_DEPTH, M.WOOD);
     g.box(local(F, 0, topY + 0.05, SHELF_DEPTH / 2 + 0.02), SHELF_INNER_W + up * 2 + 0.08, 0.1, SHELF_DEPTH + 0.04, M.WOOD);
     g.box(local(F, 0, CEIL - 0.03, 0.06), S - 0.1, 0.06, 0.12, M.WOOD); // 天井際の蛇腹
     books(g, wi, F, seed);
@@ -145,8 +153,9 @@ function shelfWall(g: Geo, wi: number, phi: number, lod: 0 | 1, seed: number) {
       const x0 = 1.07, x1 = hw - 0.08, xc = (x0 + x1) / 2, xw = x1 - x0;
       const rails = [0.0, 0.22, 1.05, 1.9, CEIL - 0.06];
       for (let k = 0; k < rails.length; k++) {
-        const hh = k === 0 ? 0.22 : 0.07;
-        const y = k === 0 ? 0.11 : rails[k];
+        // 腰の幅木は 1 段目の框の下端まで（両者の端面が重ならないように）
+        const hh = k === 0 ? 0.185 : 0.07;
+        const y = k === 0 ? 0.0925 : rails[k];
         g.box(local(F, sx * xc, y, 0.03), xw + 0.04, hh, 0.06, M.WOOD);
       }
       for (const ex of [x0 + 0.03, x1 - 0.01]) g.box(local(F, sx * ex, CEIL / 2, 0.03), 0.07, CEIL, 0.06, M.WOOD);
@@ -202,7 +211,7 @@ function lamp(g: Geo, phi: number, lod: 0 | 1) {
   const lx = LAMP_LOCAL_X;
   const fz = LAMP_INSET; // 果実の中心の張り出し
   if (lod === 0) {
-    g.box(local(F, lx, 2.3, 0.165), 0.09, 0.14, 0.012, M.BRASS);                 // 座金
+    g.box(local(F, lx, 2.27, 0.165), 0.09, 0.12, 0.012, M.BRASS);                 // 座金
     beam(g, v(lx, 2.3, 0.17).applyMatrix4(F), v(lx, 2.3, fz).applyMatrix4(F), 0.018, 0.018, M.BRASS);
     beam(g, v(lx, 2.3, fz).applyMatrix4(F), v(lx, LAMP_Y + 0.1, fz).applyMatrix4(F), 0.012, 0.012, M.BRASS);
     // 萼（がく）
@@ -224,7 +233,8 @@ function openingSide(g: Geo, phi: number, lod: 0 | 1) {
   g.box(local(F, 0, CEIL - 0.13, -t / 2), HALL_HW * 2, 0.26, t, M.STONE, { fine: lod === 0 ? 0.4 : 0 });
   if (lod === 0) {
     // 開口の木枠
-    for (const sx of [-1, 1]) g.box(local(F, sx * (HALL_HW - 0.04), (CEIL - 0.26) / 2, 0.02), 0.08, CEIL - 0.26, 0.08, M.WOOD);
+    // 縦枠は楣の下端まで（角で楣と面が重ならないように）
+    for (const sx of [-1, 1]) g.box(local(F, sx * (HALL_HW - 0.04), (CEIL - 0.34) / 2, 0.02), 0.08, CEIL - 0.34, 0.08, M.WOOD);
     g.box(local(F, 0, CEIL - 0.3, 0.02), HALL_HW * 2, 0.08, 0.08, M.WOOD);
   }
 }
@@ -254,8 +264,8 @@ function hall(g: Geo, lod: 0 | 1, isMirror: boolean) {
     const z = side * HALL_HW;
     const n = v(0, 0, -side);
     const segs: [number, number, number][] = [ // x0, x1, 下端（開口の上なら >0）
-      [HALL_X0, BED_DOOR.x0, 0], [BED_DOOR.x0, BED_DOOR.x1, BED_DOOR.h],
-      [BED_DOOR.x1, PASS_DOOR.x0, 0], [PASS_DOOR.x0, PASS_DOOR.x1, PASS_DOOR.h], [PASS_DOOR.x1, HALL_X1, 0],
+      [WALL_X0, BED_DOOR.x0, 0], [BED_DOOR.x0, BED_DOOR.x1, BED_DOOR.h],
+      [BED_DOOR.x1, PASS_DOOR.x0, 0], [PASS_DOOR.x0, PASS_DOOR.x1, PASS_DOOR.h], [PASS_DOOR.x1, WALL_X1, 0],
     ];
     for (const [x0, x1, y0] of segs) {
       const nu = lod === 0 ? Math.max(1, Math.ceil((x1 - x0) / 0.35)) : 1;
@@ -264,23 +274,19 @@ function hall(g: Geo, lod: 0 | 1, isMirror: boolean) {
     }
     // 腰板
     if (lod === 0) {
-      for (const [x0, x1] of [[HALL_X0, BED_DOOR.x0], [BED_DOOR.x1, PASS_DOOR.x0], [PASS_DOOR.x1, HALL_X1]] as [number, number][]) {
+      // 扉枠の外側から（枠の側面と端面が重ならないように）
+      for (const [x0, x1] of [[WALL_X0, BED_DOOR.x0 - FRAME_W], [BED_DOOR.x1 + FRAME_W, PASS_DOOR.x0 - FRAME_W], [PASS_DOOR.x1 + FRAME_W, WALL_X1]] as [number, number][]) {
+        if (x1 - x0 < 0.02) continue;
         g.box(at((x0 + x1) / 2, 0.45, z - side * 0.015), x1 - x0, 0.9, 0.03, M.WOOD, { fine: 0.4 });
-        g.box(at((x0 + x1) / 2, 0.92, z - side * 0.025), x1 - x0, 0.05, 0.05, M.WOOD);
+        g.box(at((x0 + x1) / 2, 0.92, z - side * 0.025), x1 - x0 + 0.02, 0.05, 0.05, M.WOOD); // 笠木は腰板より少し長く（端面が揃わないように）
       }
     }
     // 扉の枠
     for (const d of [BED_DOOR, PASS_DOOR]) {
       const w = d.x1 - d.x0;
-      for (const ex of [d.x0 - 0.035, d.x1 + 0.035]) g.box(at(ex, d.h / 2, z), 0.07, d.h, 0.3, M.DARKWOOD);
-      g.box(at((d.x0 + d.x1) / 2, d.h + 0.04, z), w + 0.14, 0.08, 0.3, M.DARKWOOD);
-      // 開口の側面（壁厚）
-      if (d === PASS_DOOR) {
-        for (const ex of [d.x0, d.x1]) {
-          const nx = ex === d.x0 ? 1 : -1;
-          g.quad(v(ex, 0, z), v(ex, 0, z + side * 0.15), v(ex, d.h, z + side * 0.15), v(ex, d.h, z), v(nx, 0, 0), M.STONE);
-        }
-      }
+      // 枠の内側の面が開口の側面（壁厚）を兼ねる
+      for (const ex of [d.x0 - FRAME_W / 2, d.x1 + FRAME_W / 2]) g.box(at(ex, d.h / 2, z), FRAME_W, d.h, FRAME_D, M.DARKWOOD);
+      g.box(at((d.x0 + d.x1) / 2, d.h + 0.04, z), w + FRAME_W * 2, 0.08, FRAME_D, M.DARKWOOD);
     }
     // 寝室(+Z)・トイレ(-Z) の閉じた扉
     {
@@ -307,7 +313,7 @@ function hall(g: Geo, lod: 0 | 1, isMirror: boolean) {
   }
   // 鏡（+Z 壁）と、向かいの壁の真鍮の銘板
   if (lod === 0 || isMirror) {
-    const m = MIRROR, z = HALL_HW - 0.03;
+    const m = MIRROR, z = HALL_HW - 0.033;
     g.box(at(m.x, (m.y0 + m.y1) / 2, HALL_HW - 0.02), m.w + 0.1, m.y1 - m.y0 + 0.1, 0.04, M.DARKWOOD);
     g.quad(v(m.x - m.w / 2, m.y0, z - 0.012), v(m.x + m.w / 2, m.y0, z - 0.012), v(m.x + m.w / 2, m.y1, z - 0.012), v(m.x - m.w / 2, m.y1, z - 0.012), v(0, 0, -1), M.MIRROR, { uv: [0, 0, 1, 1] });
     g.box(at(m.x, 1.45, -HALL_HW + 0.012), 0.36, 0.22, 0.012, M.BRASS);
@@ -366,9 +372,12 @@ function passage(g: Geo, lod: 0 | 1) {
   g.quad(v(x0, 0, z0), v(x0, 0, z1), v(x0, h, z1), v(x0, h, z0), v(1, 0, 0), M.PLASTER, { nu: nz, nv: lod === 0 ? 6 : 1 });
   g.quad(v(x1, 0, z0), v(x1, 0, z1), v(x1, h, z1), v(x1, h, z0), v(-1, 0, 0), M.PLASTER, { nu: nz, nv: lod === 0 ? 6 : 1 });
   // 両端の小扉の上の垂れ壁
+  // 開口の下面と側面は扉枠が覆うので、壁は枠の外側だけ（面が重ならないように）
+  const fx0 = PASS_DOOR.x0 - FRAME_W, fx1 = PASS_DOOR.x1 + FRAME_W;
   for (const [z, s] of [[z0 + 0.15, 1], [z1 - 0.15, -1]] as [number, number][]) {
-    g.quad(v(x0, PASS_DOOR.h, z), v(x1, PASS_DOOR.h, z), v(x1, h, z), v(x0, h, z), v(0, 0, s), M.STONE);
-    g.quad(v(x0, PASS_DOOR.h, z), v(x1, PASS_DOOR.h, z), v(x1, PASS_DOOR.h, z - s * 0.15), v(x0, PASS_DOOR.h, z - s * 0.15), v(0, -1, 0), M.STONE);
+    g.quad(v(fx0, PASS_DOOR.h, z), v(fx1, PASS_DOOR.h, z), v(fx1, h, z), v(fx0, h, z), v(0, 0, s), M.STONE);
+    g.quad(v(x0, 0, z), v(fx0, 0, z), v(fx0, h, z), v(x0, h, z), v(0, 0, s), M.STONE);
+    g.quad(v(fx1, 0, z), v(x1, 0, z), v(x1, h, z), v(fx1, h, z), v(0, 0, s), M.STONE);
   }
   if (lod === 0) {
     // 通路の中ほどに古い木の梁を 2 本

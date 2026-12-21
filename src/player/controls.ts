@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { P, D, H, EYE, PLAYER_R, STAIR_R, STAIR_POST, STAIR_ENTRY } from '../world/layout';
 import { slide, nearestStair, sdf } from './collision';
+import { AutoWalk } from './autowalk';
 
 const TAU = Math.PI * 2;
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -28,7 +29,15 @@ export class Player {
   keys = new Set<string>();
   locked = false;
   settings: Settings = { headBob: true, fov: 70, sensitivity: 1 };
-  onStep?: (strength: number) => void;
+  /** 漫歩（自動で歩き続ける） */
+  auto = new AutoWalk();
+  /** 立ち止まっている秒数 */
+  still = 0;
+  /** 歩いた距離の合計（m） */
+  travelled = 0;
+  private breath = 0;
+  /** foot: -1 = 左足、1 = 右足 */
+  onStep?: (strength: number, foot: number) => void;
   onFloorChange?: () => void;
 
   constructor(private dom: HTMLElement) {
@@ -64,15 +73,23 @@ export class Player {
     if (il > 0) { fx /= il; fz /= il; }
     const run = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     const speed = (run ? 2.7 : 1.35) * (this.onStair ? 0.75 : 1);
+    if (il > 0) this.auto.stop();
     const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
-    const wx = fx * cy + fz * sy, wz = -fx * sy + fz * cy;
-    // 滑らかな加減速
-    const k = 1 - Math.exp(-dt * 9);
+    let wx = fx * cy + fz * sy, wz = -fx * sy + fz * cy;
+    const auto = this.auto.active;
+    if (auto) [wx, wz] = this.auto.steer(this, dt);
+    // 滑らかな加減速（漫歩では、ゆっくり歩きはじめる）
+    const k = 1 - Math.exp(-dt * (auto ? 6 : 9));
     this.vel.x += (wx * speed - this.vel.x) * k;
     this.vel.y += (wz * speed - this.vel.y) * k;
     const dx = this.vel.x * dt, dz = this.vel.y * dt;
+    const th0 = this.theta;
 
-    if (this.onStair) this.stairMove(dx, dz);
+    if (this.onStair) {
+      this.stairMove(dx, dz);
+      // 漫歩で螺旋を回るあいだは、体と一緒に視線も回る
+      if (auto && this.onStair) this.yaw -= wrap(this.theta - th0);
+    }
     else this.floorMove(dx, dz);
 
     // 基準セルの付け替え（局所座標を小さく保つ）
@@ -85,8 +102,16 @@ export class Player {
     const sp = Math.hypot(this.vel.x, this.vel.y);
     const prev = this.bobPhase;
     this.bobPhase += sp * dt * 1.9;
-    if (Math.floor(prev / Math.PI) !== Math.floor(this.bobPhase / Math.PI) && sp > 0.4) this.onStep?.(Math.min(1, sp / 2.7));
-    const target = this.settings.headBob ? Math.sin(this.bobPhase * 2) * 0.022 * Math.min(1, sp / 1.3) : 0;
+    if (Math.floor(prev / Math.PI) !== Math.floor(this.bobPhase / Math.PI) && sp > 0.4) {
+      this.onStep?.(Math.min(1, sp / 2.7), Math.floor(this.bobPhase / Math.PI) % 2 ? 1 : -1);
+    }
+    this.travelled += sp * dt;
+    this.still = sp > 0.15 ? 0 : this.still + dt;
+    // 立ち止まると、呼吸でごくわずかに揺れる
+    this.breath += dt;
+    const rest = Math.min(1, this.still / 2.5);
+    const target = this.settings.headBob
+      ? Math.sin(this.bobPhase * 2) * 0.022 * Math.min(1, sp / 1.3) + Math.sin(this.breath * 1.35) * 0.0045 * rest : 0;
     this.bob += (target - this.bob) * (1 - Math.exp(-dt * 12));
   }
 

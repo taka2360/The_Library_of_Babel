@@ -5,6 +5,9 @@ import {
 } from './scale';
 import { ACTS, MILESTONES, Milestone, actAt, NEST, PAGE_CHARS, LIB_DIGITS, LIB_PAGES } from './acts';
 import { Map3D, Label, supNum } from './Map3D';
+import { Rot4 } from './rot4';
+import { WHOLES } from './layers/weave';
+import { nearestWhole } from './nest';
 
 // 立体マップ。three.js の描画（Map3D）の上に、注記を 2D キャンバスで重ねる。
 // ズームは「log10(1px あたりのメートル) = Z」をさらに対数にした U = log10(Z + 4) で持つ。
@@ -18,7 +21,6 @@ import { Map3D, Label, supNum } from './Map3D';
 //   左下   節目（閲覧室の数が人口・原子・グーゴル…を越えたとき）
 
 const ZMIN = Math.log10(0.006);
-const U_HOME = Math.log10(Math.log10(0.042) + 4);
 const INK = (a: number) => `rgba(236,229,214,${a})`;
 const AMB = (a: number) => `rgba(222,172,102,${a})`;
 const GOLD = (a: number) => `rgba(255,214,150,${a})`;
@@ -26,7 +28,7 @@ const COOLC = (a: number) => `rgba(165,204,214,${a})`;
 const FONT = '"Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif JP",serif';
 const SERIF = '"Cormorant Garamond","EB Garamond","Garamond","Times New Roman",serif';
 const MONO = '"Courier New",ui-monospace,monospace';
-const YAW0 = -0.38, PITCH0 = 1.12;
+const YAW0 = -0.62, PITCH0 = 1.12;
 const LIGHT_LOG = Math.log10(2.998e8);
 
 export interface MapPlayer { x: number; z: number; y: number; q: number; r: number; floor: number; yaw: number }
@@ -47,12 +49,18 @@ export class MapView {
   private gl: HTMLCanvasElement;
   private cv: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
+  private hintEl!: HTMLElement; private hint4 = false;
   private m3: Map3D | null = null;
+  private sized = false;   // m3 に画面の大きさを伝えたか
   isOpen = false;
-  U = U_HOME;
-  private targetU = U_HOME;
+  U = 0;
+  private targetU = 0;
+  private placed = false;   // はじめの縮尺を決めたか
   private yaw = YAW0; private pitch = PITCH0;
   private yawV = 0;
+  // 第Ⅶ層の四次元の回転（入れ子の全体ごとに一つ）
+  private rots = Array.from({ length: WHOLES }, () => new Rot4()); private moveT = 0;
+  private get rot4() { return this.rots[nearestWhole(this.m3?.G ?? 0) - 1]; }
   private panX = 0; private panZ = 0;
   private retreat = false;
   private drag: { x: number; y: number; ladder: boolean; pan: boolean; moved: number } | null = null;
@@ -105,7 +113,7 @@ export class MapView {
       #map .zb { position: absolute; bottom: 30px; min-width: 36px; width: 36px; height: 36px; padding: 0; font-size: 20px; font-weight: 300;
         border: 1px solid rgba(236,229,214,.16); border-radius: 3px; background: rgba(12,11,9,.55); animation: mp-ui 1s ease both .6s; }
       #map .hint { position: absolute; top: 43px; right: 172px; font: 11px ${FONT}; letter-spacing: .12em; color: rgba(236,229,214,.45); pointer-events: none; }
-      @media (max-width: 700px) { #map .hint { display: none; } }
+      @media (max-width: 699px) { #map .hint { display: none; } #map .zb { bottom: 80px; } }
     `;
     document.head.appendChild(st);
     this.el = document.createElement('div');
@@ -145,12 +153,16 @@ export class MapView {
       this.btns[k] = b;
     }
     const hint = document.createElement('div');
+    this.hintEl = hint;
     hint.className = 'hint'; hint.textContent = 'ドラッグで回転　·　右ドラッグで移動　·　右端の梯子で縮尺';
     this.el.appendChild(hint);
     document.body.appendChild(this.el);
     this.ctx = this.cv.getContext('2d')!;
     for (let i = 0; i < 260; i++) this.streaks.push({ a: Math.random() * Math.PI * 2, r: Math.random(), s: 0.4 + Math.random() * 0.9 });
     this.bindInput();
+    // 館内を歩いているあいだの、手の空いたときに済ませておく
+    const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 200));
+    window.setTimeout(() => idle(() => this.warm(), { timeout: 6000 }), 7000);
   }
 
   private action(k: string) {
@@ -163,9 +175,10 @@ export class MapView {
     if (k === 'max') { this.setRetreat(false); this.goalU = this.Umax; }
     if (k === 'home') {
       this.setRetreat(false); this.goalU = null;
-      this.targetU = U_HOME; this.panX = this.panZ = 0;
+      this.targetU = this.homeU; this.panX = this.panZ = 0;
       this.yaw = YAW0; this.pitch = PITCH0;
     }
+    if (k === 'home' || k === 'view') for (const r of this.rots) r.reset();
     if (k === 'view') { this.yaw = YAW0; this.pitch = PITCH0; this.yawV = 0; this.idle = 0; }
     if (k === 'close') this.close();
   }
@@ -180,31 +193,42 @@ export class MapView {
     this.goalU = Math.min(this.Umax, Math.max(this.Umin, this.uForZ(Math.max(ZMIN, z))));
   }
 
+  /** 地図の描画器を用意し、大きなシェーダーを裏で組み立てはじめる */
+  private warm() {
+    if (!this.m3) this.m3 = new Map3D(this.gl);
+    this.m3.warm();
+  }
   open() {
     this.isOpen = true; this.el.classList.add('open');
     this.btns.close.style.display = this.standalone ? 'none' : '';
-    if (!this.m3) this.m3 = new Map3D(this.gl);
+    this.warm();
     this.lastZ = null; this.openT = this.time;
     this.lastLogW = null;
     // 開いたら、いまいる層の題を出す
     this.resize();
+    if (!this.placed) { this.placed = true; if (this.goalU === null) this.U = this.targetU = this.homeU; }
     this.act = this.actPending = actAt(this.Z + Math.log10(this.W));
     this.actT = this.time + 0.9;
   }
   close() { if (!this.isOpen) return; this.isOpen = false; this.setRetreat(false); this.goalU = null; this.el.classList.remove('open'); this.onClose?.(); }
 
   // ───────── ズーム ─────────
+  /** はじめの縮尺。切り出した実体（幅 30 m ほど）が、針金に囲まれて画面の中央に収まる */
+  private get homeU() { return this.uForZ(Math.log10(Math.max(34 / Math.max(300, this.Hh), 46 / Math.max(300, this.W)))); }
   private get Umin() { return Math.log10(ZMIN + 4); }
   private get Umax() { return Math.log10(LOG_LIB_X - Math.log10(Math.max(300, Math.min(this.W, this.Hh * 1.6) * 0.21)) + 4); }
+  /** 近景で視点を下げる角度（this.pitch から引く） */
+  private get lowAngle() { return 0.56 * (1 - smooth(2.2, 4.6, this.Z + Math.log10(Math.max(1, this.W)))); }
   get Z() { return Math.pow(10, Math.min(this.U, this.Umax)) - 4; }
   private clampU(u: number) { return Math.min(this.Umax, Math.max(this.Umin, u)); }
   private uForZ(z: number) { return Math.log10(Math.max(ZMIN, z) + 4); }
   private userZoom(du: number) { this.setRetreat(false); this.goalU = null; this.targetU = this.clampU(this.targetU + du * this.zoomGain(this.targetU)); this.idle = 0; }
-  /** 観測可能な宇宙を越えたら、ズームを速くする（そこから先は 60 万桁ある） */
+  /** 観測可能な宇宙を越えたら、ズームを速くする（そこから先は 60 万桁ある）。入れ子の全体に入ると、一つずつ見届けられる速さに戻す */
   private zoomGain(u: number, top = 6) {
     const uu = Math.log10(UNIVERSE_LOG + 4);
     const t = clamp01((u - uu + 0.02) / 0.3);
-    return 1 + (top - 1) * t * t * (3 - 2 * t);
+    const n = clamp01((u - 3.4) / 0.4);
+    return (1 + (top - 1) * t * t * (3 - 2 * t)) * (1 - 0.45 * n * n * (3 - 2 * n));
   }
 
   private bindInput() {
@@ -220,7 +244,7 @@ export class MapView {
       const L = this.ladder;
       const ladder = L.show && Math.abs(e.offsetX - L.x) < 30 && e.offsetY > L.y0 - 14 && e.offsetY < L.y1 + 14;
       this.drag = { x: e.offsetX, y: e.offsetY, ladder, pan: e.button === 2 || e.button === 1 || e.shiftKey, moved: 0 };
-      this.idle = 0; this.yawV = 0;
+      this.idle = 0; this.yawV = 0; this.rot4.hold(); this.moveT = performance.now();
       if (ladder) { this.setRetreat(false); this.goalU = null; this.ladderTo(e.offsetY); }
     });
     cv.addEventListener('pointermove', (e) => {
@@ -236,13 +260,17 @@ export class MapView {
         // 画面の右・奥（地面に投影）へ
         const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
         const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
-        const k = 1 / Math.max(0.35, Math.sin(this.pitch));
+        const k = 1 / Math.max(0.35, Math.sin(this.pitch - this.lowAngle));
         this.panX += (-dx * rx + dy * fx * k) * m;
         this.panZ += (-dx * rz + dy * fz * k) * m;
+      } else if (this.in4d) {
+        const now = performance.now(), ax = this.camAxes();
+        this.rot4.drag(dx, dy, ax.right, ax.up, (now - this.moveT) / 1000);
+        this.moveT = now;
       } else {
         this.yaw -= dx * 0.0062;
         this.yawV = -dx * 0.0062 * 60;
-        this.pitch = Math.min(1.5, Math.max(0.08, this.pitch + dy * 0.005));
+        this.pitch += dy * 0.005;
       }
     });
     const end = () => { this.drag = null; };
@@ -265,12 +293,23 @@ export class MapView {
       if (e.code === 'KeyR') this.action('retreat');
       if (e.code === 'Digit0') this.action('home');
       if (e.code === 'Digit9') this.action('max');
+      if (this.in4d && e.code.startsWith('Arrow')) {
+        const d = { ArrowLeft: [-22, 0], ArrowRight: [22, 0], ArrowUp: [0, -22], ArrowDown: [0, 22] }[e.code]!, ax = this.camAxes();
+        this.rot4.drag(d[0], d[1], ax.right, ax.up, 1 / 30); this.idle = 0;
+        return;
+      }
       if (e.code === 'ArrowLeft') { this.yaw += 0.12; this.idle = 0; }
       if (e.code === 'ArrowRight') { this.yaw -= 0.12; this.idle = 0; }
-      if (e.code === 'ArrowUp') { this.pitch = Math.min(1.5, this.pitch + 0.08); this.idle = 0; }
-      if (e.code === 'ArrowDown') { this.pitch = Math.max(0.08, this.pitch - 0.08); this.idle = 0; }
+      if (e.code === 'ArrowUp') { this.pitch += 0.08; this.idle = 0; }
+      if (e.code === 'ArrowDown') { this.pitch -= 0.08; this.idle = 0; }
       if ((e.code === 'Escape' || e.code === 'KeyM') && !this.standalone) this.close();
     });
+  }
+  /** 第Ⅶ層では、ドラッグが四次元の回転になる */
+  private get in4d() { return (this.m3?.hyperA ?? 0) > 0.5 && (this.m3?.whole ?? 0) > 0.3; }
+  private camAxes() {
+    const p = this.pitch - this.lowAngle, sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), sp = Math.sin(p), cp = Math.cos(p);
+    return { right: [cy, 0, -sy], up: [-sy * sp, cp, -cy * sp] };
   }
   private touchDist(e: TouchEvent) { const a = e.touches[0], b = e.touches[1]; return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); }
 
@@ -300,7 +339,7 @@ export class MapView {
     }
     if (this.retreat) {
       // 宇宙の外では、章を読めるくらいの速さに抑える
-      this.targetU = this.clampU(this.targetU + dt * 0.08 * this.zoomGain(this.targetU, 3.2));
+      this.targetU = this.clampU(this.targetU + dt * 0.08 * this.zoomGain(this.targetU, 3.2) * (1 - 0.3 * clamp01((this.targetU - 3.4) / 0.4)));
       if (this.targetU >= this.Umax - 1e-9) this.setRetreat(false);
     }
     this.targetU = this.clampU(this.targetU);
@@ -327,19 +366,28 @@ export class MapView {
     if (!this.drag) {
       this.yaw += this.yawV * dt;
       this.yawV *= Math.exp(-dt * 3);
-      const auto = this.idle > 3 ? Math.min(1, (this.idle - 3) / 3) * (Z > 1.2 ? 0.05 : 0.018) : 0;
+      const auto = this.idle > 3 && !this.in4d ? Math.min(1, (this.idle - 3) / 3) * (Z > 1.2 ? 0.05 : 0.018) : 0;
       this.yaw += auto * dt;
+    }
+    { // 四次元の回転。見えなくなった全体は、元の向きへ戻しておく
+      const G = this.m3?.G ?? 0, ax = this.camAxes();
+      this.rots.forEach((r, i) => { if (G < i + 0.5 || G > i + 1.97) r.reset(); });
+      if ((this.m3?.whole ?? 0) > 0) this.rot4.update(dt, !!this.drag && this.in4d, clamp01((this.idle - 2.5) / 3) * (this.m3?.whole ?? 0), this.time, ax.up, ax.right);
     }
 
     this.track();
+    // 近くでは低く構えて断面の崖を見上げ、引くにつれて見下ろす角度へ
+    const low = this.lowAngle;
+    this.pitch = Math.min(1.5 + low, Math.max(0.08 + low, this.pitch));
+    const pitch = this.pitch - low;
 
     const m3 = this.m3!;
     m3.render({
-      Z, Zr: Z + this.off, yaw: this.yaw, pitch: this.pitch,
+      Z, Zr: Z + this.off, yaw: this.yaw, pitch,
       T: { x: this.player.x + this.panX, y: this.player.y, z: this.player.z + this.panZ },
       player: { x: this.player.x, y: this.player.y, z: this.player.z, yaw: this.player.yaw, r: this.player.r, q: this.player.q, floor: this.player.floor },
       target: this.target ? { sx: this.target.sx, lx: this.target.lx, sz: this.target.sz, lz: this.target.lz, sy: this.target.sy ?? 0, ly: this.target.ly ?? -Infinity } : null,
-      W: this.W, H: this.Hh, dpr: this.dpr, time: this.time, dt, openAge: this.time - this.openT,
+      W: this.W, H: this.Hh, dpr: this.dpr, time: this.time, dt, openAge: this.time - this.openT, rots: this.rots,
     });
     this.drawHud(dt);
   }
@@ -369,9 +417,10 @@ export class MapView {
   private resize() {
     const dpr = Math.min(devicePixelRatio, 2);
     const w = innerWidth, h = innerHeight;
-    if (this.cv.width !== Math.round(w * dpr) || this.cv.height !== Math.round(h * dpr) || this.dpr !== dpr) {
+    if (this.cv.width !== Math.round(w * dpr) || this.cv.height !== Math.round(h * dpr) || this.dpr !== dpr || (this.m3 && !this.sized)) {
       this.cv.width = Math.round(w * dpr); this.cv.height = Math.round(h * dpr);
       this.m3?.resize(w, h, Math.min(dpr, 1.5));
+      this.sized = !!this.m3;
     }
     this.dpr = dpr;
     this.W = w; this.Hh = h;
@@ -390,8 +439,10 @@ export class MapView {
     c.clearRect(0, 0, this.W, this.Hh);
     c.lineCap = 'round'; c.lineJoin = 'round';
     this.drawWarp(dt);
+    this.drawVeil();
     this.drawFrame();
     this.drawLabels(this.m3!.labels);
+    this.drawPreparing(dt);
     this.drawScaleBar();
     this.drawLadder();
     this.drawReadout();
@@ -400,6 +451,41 @@ export class MapView {
     this.drawToast();
     this.drawChapter();
     this.drawFinale();
+    this.drawDial();
+    if (this.in4d !== this.hint4) {
+      this.hint4 = this.in4d;
+      this.hintEl.textContent = this.hint4 ? 'ドラッグで四次元に回す　·　ホイールで縮尺' : 'ドラッグで回転　·　右ドラッグで移動　·　右端の梯子で縮尺';
+    }
+  }
+
+  /** 断面模型の準備が間に合わなかったとき、待ってもらう一言 */
+  private prepA = 0;
+  /** 画面の隅まで像が埋まる第Ⅰ・Ⅶ層では、文字の置き場だけを淡く暗くする */
+  private drawVeil() {
+    const W = this.W, H = this.Hh, logW = this.Z + Math.log10(W);
+    const a = Math.max(this.m3!.hyperA * 0.85, 0.6 * (1 - clamp01((logW - 2.4) / 0.8)));
+    if (a < 0.02) return;
+    this.shade(W / 2, 74, 190, 80, a * 0.8);
+    if (W < 760) return;
+    this.shade(170, 170, 330, 230, a);
+    this.shade(W - 60, H * 0.5, 130, H * 0.46, a * 0.75);
+    this.shade(W - 270, 50, 240, 34, a * 0.6);
+  }
+
+  private drawPreparing(dt: number) {
+    const wait = !this.m3!.hiveReady && this.openAge > 0.6 && Math.log10(P / 2.4) > this.Z;
+    this.prepA += ((wait ? 1 : 0) - this.prepA) * (1 - Math.exp(-dt * 4));
+    if (this.prepA < 0.02) return;
+    const c = this.ctx, cx = this.W / 2, cy = this.Hh / 2 + 46, w = 90;
+    c.save(); c.globalAlpha = this.prepA;
+    c.font = `12px ${FONT}`; c.fillStyle = INK(0.8); c.textBaseline = 'alphabetic';
+    spacedC(c, '図面を広げています', cx, cy, 4);
+    c.strokeStyle = INK(0.18); c.lineWidth = 1;
+    c.beginPath(); c.moveTo(cx - w, cy + 16.5); c.lineTo(cx + w, cy + 16.5); c.stroke();
+    const t = (this.time * 0.55) % 1, a = Math.max(0, t * 1.4 - 0.4), b = Math.min(1, t * 1.4);
+    c.strokeStyle = GOLD(0.95);
+    c.beginPath(); c.moveTo(cx - w + a * w * 2, cy + 16.5); c.lineTo(cx - w + b * w * 2, cy + 16.5); c.stroke();
+    c.restore();
   }
 
   /** 縮尺の変化が速すぎて見せきれないとき、中心へ流れ込む光の筋 */
@@ -505,10 +591,114 @@ export class MapView {
         const roomsPerPx = this.Z - Math.log10(P);
         if (roomsPerPx > 0.3) c.fillText(`画面の 1 画素 ≈ ${sci(roomsPerPx)} 室ぶんの幅`, l.x + 34, l.y - 26);
         else c.fillText(`第 ${this.player.floor} 階　·　回廊 ${this.player.q}　·　室 ${this.player.r}`, l.x + 34, l.y - 26);
+      } else if (l.kind === 'floors') {
+        this.drawFloors(l, la);
+      } else if (l.kind === 'whole') {
+        this.drawWhole(l, la);
+      } else if (l.kind === 'room4') {
+        this.drawRoom4(l, la);
       } else if (l.kind === 'target' && this.target) {
         this.drawTarget(l);
       }
     }
+  }
+
+  /** 文字が像に沈まないように敷く、縁のぼけた影 */
+  private shade(x: number, y: number, w: number, h: number, a: number) {
+    const c = this.ctx;
+    c.save(); c.translate(x, y); c.scale(w, h);
+    const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+    g.addColorStop(0, `rgba(3,3,5,${0.8 * a})`); g.addColorStop(0.55, `rgba(3,3,5,${0.62 * a})`); g.addColorStop(1, 'rgba(3,3,5,0)');
+    c.fillStyle = g; c.fillRect(-1, -1, 2, 2); c.restore();
+  }
+
+  /** 第Ⅰ層: 上下に重なる階の目盛り */
+  private drawFloors(l: Label, a: number) {
+    const c = this.ctx, p = l.pts!;
+    if (p.length < 2 || l.x > this.W - 190) return;
+    c.lineWidth = 1; c.textAlign = 'left'; c.textBaseline = 'middle';
+    let lastY = -1e9;
+    for (let i = 0; i < p.length; i++) {
+      const { x, y, k } = p[i], f = a * (k === 0 ? 1 : Math.exp(-Math.abs(k) / (k > 0 ? 1.6 : 6)));
+      if (i + 1 < p.length) { c.strokeStyle = INK(0.34 * f); c.beginPath(); c.moveTo(x, y); c.lineTo(p[i + 1].x, p[i + 1].y); c.stroke(); }
+      if (k !== 0 && (Math.abs(y - lastY) < 17 || Math.abs(y - p.find((q) => q.k === 0)!.y) < 17)) continue;
+      lastY = y;
+      const n = this.player.floor + k, len = k === 0 ? 26 : 9;
+      c.strokeStyle = k === 0 ? GOLD(0.95 * f) : COOLC(0.6 * f);
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x + len, y); c.stroke();
+      if (k === 0) this.shade(x + 78, y, 92, 24, f * 0.9);
+      c.font = `${k === 0 ? 13 : 10}px ${FONT}`; c.fillStyle = k === 0 ? GOLD(1 * f) : COOLC(0.95 * f);
+      if (k === 0) spaced(c, `第 ${n} 階`, x + len + 8, y + 0.5, 1.5); else c.fillText(`${n}`, x + len + 6, y + 0.5);
+    }
+  }
+
+  /** 第Ⅶ層: 一粒の光へ縮んでいく、さっきまでの全体 */
+  private drawWhole(l: Label, a: number) {
+    if (l.behind) return;
+    const c = this.ctx, r = Math.max(7, (l.r ?? 0) * 1.06), k = Math.SQRT1_2;
+    c.strokeStyle = GOLD(0.55 * a); c.lineWidth = 0.9;
+    c.setLineDash([2, 5]); c.beginPath(); c.arc(l.x, l.y, r, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+    const w = this.W < 700 ? 172 : 190, ax = l.x + r * k, y = l.y - r * k, x = Math.min(ax, this.W - w - 40);
+    c.beginPath(); c.moveTo(ax, y); c.lineTo(x + 26, y - 26); c.lineTo(x + 26 + w, y - 26); c.stroke();
+    this.shade(x + 30 + w / 2, y - 28, w * 0.8, 44, a);
+    c.textAlign = 'left'; c.textBaseline = 'bottom';
+    c.fillStyle = INK(0.96 * a); c.font = `${this.W < 700 ? 12 : 14}px ${FONT}`; spaced(c, l.text, x + 30, y - 31, 1.5);
+    c.fillStyle = GOLD(0.75 * a); c.font = `11px ${FONT}`; c.textBaseline = 'top'; c.fillText(l.sub ?? '', x + 30, y - 20);
+  }
+
+  /** 第Ⅶ層: あなたの室の印 */
+  private drawRoom4(l: Label, a: number) {
+    const c = this.ctx, r = 9 + 1.5 * Math.sin(this.time * 2.4);
+    if (a < 0.01 || l.behind) return;
+    const s = l.x > this.W * 0.72 ? -1 : 1;
+    this.shade(l.x + s * 70, l.y - 36, 86, 30, a * 0.42);
+    c.strokeStyle = GOLD(1 * a); c.lineWidth = 1.5;
+    c.beginPath();
+    for (let i = 0; i < 6; i++) { const t = (i * Math.PI) / 3; c[i ? 'lineTo' : 'moveTo'](l.x + Math.cos(t) * r, l.y + Math.sin(t) * r); }
+    c.closePath(); c.stroke();
+    c.strokeStyle = GOLD(0.5 * a); c.lineWidth = 0.7;
+    c.beginPath(); c.moveTo(l.x + s * 9, l.y - 9); c.lineTo(l.x + s * 26, l.y - 26); c.lineTo(l.x + s * 110, l.y - 26); c.stroke();
+    c.fillStyle = INK(0.95 * a); c.font = `12px ${FONT}`; c.textBaseline = 'bottom'; c.textAlign = 'left';
+    spaced(c, l.text, s > 0 ? l.x + 30 : l.x - 108, l.y - 30, 1.5);
+  }
+
+  /** 第Ⅶ層: 四次元の回転の目盛り。二周で一回り */
+  private drawDial() {
+    const a = smooth(0.35, 0.95, this.m3?.whole ?? 0) * smooth(0.5, 1, this.m3?.hyperA ?? 0) * this.intro(0.6);
+    if (a < 0.01 || this.W < 340) return;
+    const narrow = this.W < 700;
+    const c = this.ctx, cx = this.W / 2, cy = narrow ? 176 : this.Hh - 186 + (this.maxT >= 0 ? 56 * smooth(1, 2.6, this.time - this.maxT) : 0);
+    const deg = this.rot4.degrees, turn = (deg / 360) * Math.PI * 2;
+    c.save(); c.globalAlpha = a;
+    // 文字が像に沈まないよう、下に薄い影を敷く
+    c.save(); c.translate(cx, cy + (narrow ? 16 : -16)); c.scale(1, 0.22);
+    const sh = c.createRadialGradient(0, 0, 0, 0, 0, 340);
+    sh.addColorStop(0, 'rgba(2,2,3,0.86)'); sh.addColorStop(0.5, 'rgba(2,2,3,0.74)'); sh.addColorStop(1, 'rgba(2,2,3,0)');
+    c.fillStyle = sh; c.fillRect(-340, -340, 680, 680); c.restore();
+    // 二重の輪: 内側が一周目、外側が二周目
+    c.lineWidth = 1; c.strokeStyle = INK(0.18);
+    for (const r of [15, 21]) { c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke(); }
+    c.lineWidth = 2; c.strokeStyle = GOLD(0.95);
+    const arc = (r: number, t: number) => { if (t <= 0) return; c.beginPath(); c.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.min(t, Math.PI * 2)); c.stroke(); };
+    arc(15, turn); arc(21, turn - Math.PI * 2);
+    const rr = deg > 360 ? 21 : 15;
+    c.fillStyle = GOLD(1); c.beginPath(); c.arc(cx + Math.sin(turn) * rr, cy - Math.cos(turn) * rr, 2.6, 0, Math.PI * 2); c.fill();
+    c.textBaseline = 'middle'; c.textAlign = 'right';
+    c.font = `10px ${FONT}`; c.fillStyle = INK(0.5); c.fillText('四次元の回転', cx - 36, cy);
+    c.textAlign = 'left'; c.font = `16px ${SERIF}`; c.fillStyle = INK(0.92);
+    c.fillText(`${Math.round(deg)}°`, cx + 34, cy + 0.5);
+    const w = c.measureText('720°').width;
+    c.font = `10px ${FONT}`; c.fillStyle = INK(0.4); c.fillText('/ 720°', cx + 40 + w, cy + 1);
+    // ひとこと
+    const x = this.rot4.crossed, since = x ? this.time - x.t : 99;
+    const msg = x && since < 7 ? (x.half ? '一周した。なのに、あなたの室はちょうど反対側にいる。' : '二周して、ようやく元に戻った。')
+      : this.rot4.touched ? '' : ['これが全体に見える。けれど、まだ引ける。', 'これも、全体ではなかった。', 'ドラッグで回す。ただし、これは三次元の回転ではない。'][nearestWhole(this.m3?.G ?? 0) - 1];
+    if (msg) {
+      c.globalAlpha = a * (x && since < 7 ? smooth(0, 0.6, since) * (1 - smooth(5.8, 7, since)) : 0.8);
+      c.textAlign = 'center'; c.font = `12px ${FONT}`; c.fillStyle = INK(0.85);
+      c.fillText(msg, cx, cy + (narrow ? 42 : -40));
+    }
+    c.restore();
   }
 
   private drawTarget(l: Label & { behind?: boolean }) {
@@ -673,7 +863,7 @@ export class MapView {
     if (a <= 0) return;
     const Z = this.Z;
     const logW = Z + Math.log10(this.W);
-    const cx = this.W / 2, by = this.Hh - 48;
+    const cx = this.W / 2, by = this.Hh - (this.W < 700 ? 98 : 48);   // 狭い画面では、右下のボタンと重ならないように一段上へ
     const bw = this.barW;
     c.save(); c.globalAlpha = a;
     c.fillStyle = 'rgba(12,11,9,.55)'; c.strokeStyle = INK(0.16); c.lineWidth = 1;
@@ -874,7 +1064,7 @@ export class MapView {
     if (a <= 0) return;
     c.save(); c.globalAlpha = a;
     c.textAlign = 'left'; c.textBaseline = 'alphabetic';
-    const by = this.Hh - 62;
+    const by = this.Hh - (this.W < 700 ? 156 : 62);
     c.font = `14px ${FONT}`; c.fillStyle = AMB(0.95);
     spaced(c, `第 ${this.player.floor} 階`, x, by, 3);
     c.font = `11px ${MONO}`; c.fillStyle = INK(0.62);
@@ -897,7 +1087,7 @@ export class MapView {
     const c = this.ctx;
     const narrow = this.W < 700;
     const x = narrow ? 22 : 38;
-    const y = narrow ? this.Hh - 190 : Math.max(330, this.Hh * 0.56);
+    const y = narrow ? this.Hh - 262 : Math.max(330, this.Hh * 0.56);
     const w = Math.min(360, this.W - x * 2);
     c.save(); c.globalAlpha = a;
     // 金の細線が伸びる
@@ -965,7 +1155,7 @@ export class MapView {
     const c = this.ctx;
     const narrow = this.W < 700;
     const x = narrow ? 22 : 38;
-    let y = narrow ? this.Hh * 0.62 : Math.max(330, this.Hh * 0.5);
+    let y = narrow ? Math.max(this.Hh * 0.47, this.Hh - 392) : Math.max(330, this.Hh * 0.5);
     const lines: [string, number, number, string][] = [
       // 文, 大きさ, 透明度, 色
       ['これが図書館の全体。', narrow ? 17 : 20, 0.97, 'ink'],
@@ -974,11 +1164,17 @@ export class MapView {
       ['図書館の本の、半冊にも満たない。', 13, 0.82, 'ink'],
       ['その一冊も、どこかの棚に並んでいる。', 13, 0.82, 'ink'],
       ['', 10, 0, 'ink'],
-      ['想像図　·　双曲空間の立方体ハニカム {4,3,5}', 10, 0.8, 'amb'],
-      ['一本の稜のまわりに、立方体が五つ集まる。平らな空間には', 12, 0.6, 'ink'],
-      ['収まらない並び方。中心はどの胞でもあり、縁には届かない。', 12, 0.6, 'ink'],
+      ['想像図　·　三次元球面に巻かれた図書館', 10, 0.8, 'amb'],
+      ['糸はどれも、昇りつづけると元の階へ戻る塔。', 12, 0.72, 'ink'],
+      ['光の一粒が、さっきまで「全体」に見えていたもの。', 12, 0.72, 'ink'],
     ];
     c.save();
+    if (!narrow) this.shade(x + 150, y + 78, 330, 190, smooth(0.3, 1.4, age) * 0.95);
+    else { // 狭い画面では像の真上に載るので、下に影を敷く
+      const g = c.createLinearGradient(0, y - 60, 0, y + 260), k = 0.78 * smooth(0.3, 1.4, age);
+      g.addColorStop(0, 'rgba(3,3,4,0)'); g.addColorStop(0.2, `rgba(3,3,4,${k})`); g.addColorStop(0.85, `rgba(3,3,4,${k})`); g.addColorStop(1, 'rgba(3,3,4,0)');
+      c.fillStyle = g; c.fillRect(0, y - 60, this.W, 320);
+    }
     c.textAlign = 'left'; c.textBaseline = 'alphabetic';
     for (let i = 0; i < lines.length; i++) {
       const [t, size, al, col] = lines[i];

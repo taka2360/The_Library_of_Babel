@@ -17,8 +17,10 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   col *= mix(1.0, v, uVig);
   col = col + uLift * (1.0 - col);
   float g = hash(uv * resolution + uSeed * 173.0) - 0.5;
-  col += g * uGrain * (0.4 + 0.6 * (1.0 - dot(col, vec3(0.3333))));
-  outputColor = vec4(max(col, 0.0), inputColor.a);
+  // 線形の値にそのまま足すと、暗い部分だけがひどくざらつく。見た目の明るさに直してから足す
+  vec3 pc = pow(max(col, 0.0), vec3(1.0 / 2.2));
+  pc += g * uGrain * (0.5 + 0.5 * (1.0 - dot(pc, vec3(0.3333))));
+  outputColor = vec4(pow(max(pc, 0.0), vec3(2.2)), inputColor.a);
 }`;
 
 export class GradeEffect extends Effect {

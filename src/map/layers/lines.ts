@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 // 画面上で一定の太さを持つ、柔らかく光る線。1 本の線分を 1 枚の四角形（インスタンス）として描く。
 // 端点は vec4 の「パラメータ」で持ち、view 座標への写し方（xform）は使う側が GLSL で与える。
-// これで、格子の曲がり（第Ⅵ層）や双曲空間の平行移動（第Ⅶ層）も、頂点シェーダーの中で正確に描ける。
+// これで、格子の曲がり（第Ⅵ層）も、頂点シェーダーの中で正確に描ける。
 
 export interface GlowLineOptions {
   /** `vec3 xform(vec4 p, inout float fade)` を定義する GLSL。fade は 0..1 の透明度 */

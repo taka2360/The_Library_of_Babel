@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 // 全室が同一構造なので、1 セル分の AO を起動時に一度だけ焼けば全室で使い回せる。
 // 隣接セルのコピーも置いてレイを飛ばす（開口部・吹き抜け・縁の陰影のため）。
 
-const BAKE_VERSION = 'ao-v4'; // v4: 重なっていた面を取り除いた形状
+const BAKE_VERSION = 'ao-v5'; // v5: ホールの銘板に文字の面を足した形状
 
 function idb(): Promise<IDBDatabase | null> {
   return new Promise((res) => {

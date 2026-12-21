@@ -13,7 +13,15 @@ export const M = {
   DARKWOOD: 8,
   BOOKWALL: 9,
   STONE: 10,
+  PLATE: 11,
+  GLOW: 12,
 } as const;
+
+/**
+ * 室ごとに現れたり消えたりする部品の印。同じ組 (group) の中で、室の状態が選んだもの (choice) だけが描かれる。
+ * 番号は climate.ts の V と選択肢（ROOM, HALL, DOOR, STAIR）
+ */
+export const variant = (group: number, choice: number) => group * 16 + choice;
 
 type V3 = THREE.Vector3;
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -33,7 +41,7 @@ export class Geo {
   mat: number[] = [];
   book: number[] = [];
   vars: number[] = [];
-  /** 0 = 常にある。1.. = 部屋ごとのハッシュで選ばれたときだけ現れる小物 */
+  /** 0 = 常にある。ほかは variant() の印: 室の状態が選んだときだけ現れる */
   curVar = 0;
 
   private vert(p: V3, n: V3, u: number, w: number, m: number, b?: [number, number, number]) {

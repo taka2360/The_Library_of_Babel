@@ -1,9 +1,36 @@
 // 手続き生成の音響。外部の音源ファイルは使わない。
 //  ・低いドローンと空気のざわめき（いつも鳴っている）
-//  ・足音（石の床 / 階段）、本を開く・頁をめくる音
-//  ・ときどき遠くから聞こえる誰かの足音、頁をめくる音、本が落ちる音
+//    低音の高さは区域ごとにゆっくり変わり、長く立ち止まると引いていく
+//  ・ランプの唸り（近い 4 灯。強さは見えている明るさと一致する）
+//  ・足音（石の床 / 階段 / 水）、本を開く・頁をめくる音、水滴
+//  ・どこかの階の足音、頁をめくる音、扉の音（presence.ts）と、遠い音楽（music.ts）
+// 出どころのある音は、図書館の中の位置（spatial.ts の Spot）に置く。
+
+import type { LampField } from '../world/lamps';
+import { cellState, type Climate } from '../world/climate';
+import { Emitter, placeListener, type Listener, type Spot } from './spatial';
+import { Presence, dripSpot } from './presence';
+import { FarMusic } from './music';
+
+export interface World {
+  lamps: LampField;
+  air: Climate;
+  /** 歩いているか */ moving: boolean;
+  /** 立ち止まっている秒数 */ still: number;
+}
+
+const HUM_VOICES = 4;
+interface HumVoice { em: Emitter; g: GainNode; key: string }
 
 export class Ambience {
+  readonly presence = new Presence(this);
+  music: FarMusic | null = null;
+  private listener: Listener = { q: 0, r: 0, z: 0, x: 0, y: 1.6, w: 0, yaw: 0, pitch: 0 };
+  private hums: HumVoice[] = [];
+  private oscs: { o: OscillatorNode; f: number }[] = [];
+  private airGain!: GainNode;
+  private slow = 0;
+  private nextDrip = 3;
   ctx: AudioContext | null = null;
   private master!: GainNode;
   private dry!: GainNode;
@@ -12,7 +39,6 @@ export class Ambience {
   private droneGain!: GainNode;
   private airFilter!: BiquadFilterNode;
   private noiseBuf!: AudioBuffer;
-  private nextEvent = 0;
   volume = 0.7;
 
   start() {
@@ -37,7 +63,8 @@ export class Ambience {
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.drone();
-    this.nextEvent = ctx.currentTime + 12 + Math.random() * 15;
+    this.lampHum();
+    this.music = new FarMusic(ctx, this.dry, this.wet, this.noiseBuf);
   }
 
   setVolume(v: number) {
@@ -91,16 +118,57 @@ export class Ambience {
       lfo.connect(lg).connect(g.gain);
       o.connect(g).connect(lp);
       o.start(); lfo.start();
+      this.oscs.push({ o, f });
     });
     // 空気のざわめき（茶色いノイズ風）
     const n = this.noise();
     this.airFilter = ctx.createBiquadFilter(); this.airFilter.type = 'lowpass'; this.airFilter.frequency.value = 260;
-    const ag = ctx.createGain(); ag.gain.value = 0.16;
+    const ag = this.airGain = ctx.createGain(); ag.gain.value = 0.16;
     const lfo = ctx.createOscillator(); lfo.frequency.value = 0.07;
     const lg = ctx.createGain(); lg.gain.value = 0.06;
     lfo.connect(lg).connect(ag.gain);
     n.connect(this.airFilter).connect(ag).connect(this.master);
     n.start(); lfo.start();
+  }
+
+  /** ランプの唸り: 共通の音源を 4 つの出口に分け、近いランプの位置に置く */
+  private lampHum() {
+    const ctx = this.ctx!;
+    const src = ctx.createGain();
+    for (const [f, g] of [[100, 0.5], [200, 0.34], [300, 0.2], [402, 0.12], [598, 0.07], [1203, 0.02]]) {
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f; o.detune.value = Math.random() * 6 - 3;
+      const og = ctx.createGain(); og.gain.value = g;
+      o.connect(og).connect(src); o.start();
+    }
+    // 芯のちりちりした音
+    const n = this.noise(), bp = ctx.createBiquadFilter(), ng = ctx.createGain();
+    bp.type = 'bandpass'; bp.frequency.value = 3100; bp.Q.value = 1.4; ng.gain.value = 0.16;
+    n.connect(bp).connect(ng).connect(src); n.start();
+    for (let i = 0; i < HUM_VOICES; i++) {
+      const g = ctx.createGain(); g.gain.value = 0;
+      const em = new Emitter(ctx, this.dry, this.wet, 0.1, 0.8, 1.5);
+      src.connect(g).connect(em.in);
+      this.hums.push({ em, g, key: '' });
+    }
+  }
+  private updateHum(w: World) {
+    const l = this.listener, t = this.ctx!.currentTime;
+    const cand: { key: string; spot: Spot; d: number; lv: number }[] = [];
+    for (let dr = -1; dr <= 1; dr++) for (const i of [0, 1] as const) {
+      const p = w.lamps.local[i];
+      const spot = { q: l.q, r: l.r + dr, z: l.z, x: p.x, y: p.y, w: p.z };
+      cand.push({ key: `${spot.q},${spot.r},${spot.z},${i}`, spot, d: Math.hypot(dr * 11.2 + p.x - l.x, p.y - l.y, p.z - l.w), lv: w.lamps.level(dr, 0, 0, i) });
+    }
+    cand.sort((a, b) => a.d - b.d);
+    const near = cand.slice(0, HUM_VOICES);
+    for (const v of this.hums) if (v.key && !near.some((c) => c.key === v.key)) { v.key = ''; v.g.gain.setTargetAtTime(0, t, 0.15); }
+    for (const c of near) {
+      let v = this.hums.find((x) => x.key === c.key);
+      const fresh = !v;
+      if (!v) { v = this.hums.find((x) => !x.key); if (!v) continue; v.key = c.key; }
+      v.em.place(l, c.spot, fresh ? 0 : 0.1);
+      v.g.gain.setTargetAtTime(0.05 * Math.pow(Math.min(c.lv, 1.2), 0.75), t, fresh ? 0.5 : 0.12);
+    }
   }
 
   /** 狭い場所（ホール・横通路）では空気をこもらせる */
@@ -110,20 +178,28 @@ export class Ambience {
     this.wetGain.gain.setTargetAtTime(0.55 - k * 0.25, this.ctx.currentTime, 0.6);
   }
 
-  /** 足音。stair = 階段（金属の芯柱が少し響く） */
-  step(strength: number, stair = false, pan = 0, distance = 0) {
-    const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running') return;
-    const t = ctx.currentTime + 0.005;
-    const amp = strength * (distance > 0 ? 0.25 / (1 + distance) : 1);
-    const out = ctx.createGain();
+  /** 音の行き先。at があれば図書館の中のその場所、なければ手もと */
+  private outlet(at: Spot | undefined, pan: number, life: number): AudioNode {
+    const ctx = this.ctx!;
+    if (at) {
+      const e = new Emitter(ctx, this.dry, this.wet, 0.7);
+      e.place(this.listener, at);
+      setTimeout(() => e.disconnect(), life * 1000 + 200);
+      return e.in;
+    }
     const p = ctx.createStereoPanner(); p.pan.value = pan;
-    out.connect(p);
-    if (distance > 0) {
-      // 遠い音は残響だけ
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
-      p.connect(lp).connect(this.wet);
-    } else p.connect(this.dry);
+    p.connect(this.dry);
+    setTimeout(() => p.disconnect(), life * 1000 + 200);
+    return p;
+  }
+  private get ready() { return !!this.ctx && this.ctx.state === 'running'; }
+
+  /** 足音。stair = 階段（金属の芯柱が少し響く）、wet = 床の水 */
+  step(strength: number, o: { stair?: boolean; pan?: number; wet?: number; at?: Spot } = {}) {
+    if (!this.ready) return;
+    const ctx = this.ctx!, stair = !!o.stair, wet = o.wet ?? 0;
+    const t = ctx.currentTime + 0.005, amp = strength;
+    const out = this.outlet(o.at, o.pan ?? 0, 0.7);
     // 靴底の擦れ
     const n = this.noise();
     const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
@@ -135,26 +211,33 @@ export class Ambience {
     n.connect(bp).connect(ng).connect(out);
     n.start(t, Math.random() * 2); n.stop(t + 0.15);
     // かかとの低い響き
-    const o = ctx.createOscillator(); o.type = 'sine';
-    o.frequency.setValueAtTime(stair ? 140 : 95, t);
-    o.frequency.exponentialRampToValueAtTime(45, t + 0.09);
+    const h = ctx.createOscillator(); h.type = 'sine';
+    h.frequency.setValueAtTime(stair ? 140 : 95, t);
+    h.frequency.exponentialRampToValueAtTime(45, t + 0.09);
     const og = ctx.createGain();
-    og.gain.setValueAtTime(0.32 * amp, t);
+    og.gain.setValueAtTime(0.32 * amp * (1 - wet * 0.5), t);
     og.gain.exponentialRampToValueAtTime(0.0008, t + 0.12);
-    o.connect(og).connect(out);
-    o.start(t); o.stop(t + 0.14);
+    h.connect(og).connect(out);
+    h.start(t); h.stop(t + 0.14);
     if (stair) {
       const r = ctx.createOscillator(); r.type = 'sine'; r.frequency.value = 410 + Math.random() * 30;
       const rg = ctx.createGain(); rg.gain.setValueAtTime(0.02 * amp, t); rg.gain.exponentialRampToValueAtTime(0.0005, t + 0.5);
       r.connect(rg).connect(out); r.start(t); r.stop(t + 0.55);
     }
+    if (wet > 0.05) {
+      // 薄い水を踏む音
+      const s = this.noise(), sb = ctx.createBiquadFilter(), sg = ctx.createGain();
+      sb.type = 'bandpass'; sb.Q.value = 0.7;
+      sb.frequency.setValueAtTime(2600, t); sb.frequency.exponentialRampToValueAtTime(1100, t + 0.2);
+      sg.gain.setValueAtTime(0, t); sg.gain.linearRampToValueAtTime(0.1 * amp * wet, t + 0.025); sg.gain.exponentialRampToValueAtTime(0.0006, t + 0.26);
+      s.connect(sb).connect(sg).connect(out); s.start(t, Math.random() * 2); s.stop(t + 0.3);
+    }
   }
 
-  /** 頁をめくる音（紙のこすれ） */
-  page(distance = 0, pan = 0) {
-    const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running') return;
-    const t = ctx.currentTime + 0.01;
+  /** 頁をめくる音（紙のこすれ）。distance > 0 なら残響だけの遠い音 */
+  page(distance = 0, pan = 0, at?: Spot) {
+    if (!this.ready) return;
+    const ctx = this.ctx!, t = ctx.currentTime + 0.01;
     const amp = distance > 0 ? 0.18 / (1 + distance) : 1;
     const n = this.noise();
     const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.8;
@@ -166,52 +249,74 @@ export class Ambience {
     g.gain.linearRampToValueAtTime(0.13 * amp, t + 0.05);
     g.gain.linearRampToValueAtTime(0.05 * amp, t + 0.16);
     g.gain.exponentialRampToValueAtTime(0.0006, t + 0.38);
-    const p = ctx.createStereoPanner(); p.pan.value = pan;
-    n.connect(bp).connect(g).connect(p).connect(distance > 0 ? this.wet : this.dry);
+    n.connect(bp).connect(g).connect(distance > 0 ? this.wet : this.outlet(at, pan, 0.5));
     n.start(t, Math.random() * 2); n.stop(t + 0.42);
+  }
+  /** どこかの室で、誰かが頁をめくっている */
+  pages(at: Spot, n: number) {
+    for (let i = 0; i < n; i++) setTimeout(() => this.page(0, 0, at), i * (700 + Math.random() * 900));
   }
 
   /** 本を開く・閉じる・落ちる */
-  thump(amount = 1, distance = 0, pan = 0) {
-    const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running') return;
-    const t = ctx.currentTime + 0.01;
-    const amp = amount * (distance > 0 ? 0.6 / (1 + distance * 0.5) : 1);
+  thump(amount = 1, at?: Spot) {
+    if (!this.ready) return;
+    const ctx = this.ctx!, t = ctx.currentTime + 0.01;
     const o = ctx.createOscillator(); o.type = 'sine';
     o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.15);
-    const g = ctx.createGain(); g.gain.setValueAtTime(0.3 * amp, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.25);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.3 * amount, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.25);
     const n = this.noise();
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
-    const ng = ctx.createGain(); ng.gain.setValueAtTime(0.12 * amp, t); ng.gain.exponentialRampToValueAtTime(0.0005, t + 0.09);
-    const p = ctx.createStereoPanner(); p.pan.value = pan;
-    const dest = distance > 0 ? this.wet : this.dry;
-    o.connect(g).connect(p); n.connect(lp).connect(ng).connect(p); p.connect(dest);
+    const ng = ctx.createGain(); ng.gain.setValueAtTime(0.12 * amount, t); ng.gain.exponentialRampToValueAtTime(0.0005, t + 0.09);
+    const out = this.outlet(at, 0, 0.4);
+    o.connect(g).connect(out); n.connect(lp).connect(ng).connect(out);
     o.start(t); o.stop(t + 0.3); n.start(t, Math.random()); n.stop(t + 0.12);
   }
 
-  /** 毎フレーム呼ぶ。ときどき遠くで何かが起こる */
-  update() {
-    const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running') return;
-    if (ctx.currentTime < this.nextEvent) return;
-    this.nextEvent = ctx.currentTime + 25 + Math.random() * 50;
-    const pan = Math.random() * 1.6 - 0.8;
-    const dist = 3 + Math.random() * 8;
-    const kind = Math.random();
-    if (kind < 0.55) {
-      // 遠くを歩く誰か。近づいて、また遠ざかる
-      const n = 6 + Math.floor(Math.random() * 10);
-      const interval = 0.55 + Math.random() * 0.2;
-      for (let i = 0; i < n; i++) {
-        const k = i / (n - 1);
-        const dd = dist * (0.7 + 0.6 * Math.abs(k - 0.5));
-        setTimeout(() => this.step(0.8, Math.random() < 0.2, pan + (k - 0.5) * 0.3, dd), i * interval * 1000);
-      }
-    } else if (kind < 0.85) {
-      const n = 1 + Math.floor(Math.random() * 3);
-      for (let i = 0; i < n; i++) setTimeout(() => this.page(dist, pan), i * (700 + Math.random() * 900));
-    } else {
-      this.thump(0.9, dist, pan);
+  /** どこかで木の扉が閉まる: 掛け金の小さな音と、低い響き */
+  door(at: Spot) {
+    if (!this.ready) return;
+    this.thump(1.2, at);
+    const ctx = this.ctx!, t = ctx.currentTime + 0.05, out = this.outlet(at, 0, 0.6);
+    for (const [dt, f] of [[0, 1900], [0.09, 1500]]) {
+      const n = this.noise(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+      bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = 6;
+      g.gain.setValueAtTime(0.16, t + dt); g.gain.exponentialRampToValueAtTime(0.0005, t + dt + 0.05);
+      n.connect(bp).connect(g).connect(out); n.start(t + dt, Math.random()); n.stop(t + dt + 0.07);
     }
+  }
+
+  /** 水滴 */
+  private drip(at: Spot) {
+    const ctx = this.ctx!, t = ctx.currentTime + 0.01, f = 820 + Math.random() * 700;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 1.75, t + 0.045);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.16, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.12);
+    o.connect(g).connect(this.outlet(at, 0, 0.3)); o.start(t); o.stop(t + 0.14);
+  }
+
+  /** 歩いているあいだ、毎フレーム呼ぶ */
+  update(l: Listener, dt: number, w: World) {
+    this.listener = l;
+    if (!this.ready) return;
+    const ctx = this.ctx!, t = ctx.currentTime;
+    placeListener(ctx, l);
+    this.presence.update(l, dt, w.moving);
+    this.music?.update(l, dt);
+    this.nextDrip -= dt;
+    if (this.nextDrip <= 0) {
+      const dr = Math.floor(Math.random() * 3) - 1, damp = Math.min(1, cellState(l.q, l.r + dr, l.z).damp);
+      if (damp > 0.3) this.drip(dripSpot(l.q, l.r + dr, l.z, Math.floor(Math.random() * 6)));
+      this.nextDrip = (0.7 + Math.random() * 3.6) / Math.max(0.35, damp);
+    }
+    this.slow -= dt;
+    if (this.slow > 0) return;
+    this.slow = 0.1;
+    this.updateHum(w);
+    // 区域ごとの低音。長く立ち止まると引いて、唸りと空気だけが残る
+    const rest = Math.max(0, Math.min(1, (w.still - 16) / 10)), wave = w.lamps.waveHere;
+    const k = Math.pow(2, ((w.air.tone - 0.5) * 8) / 12);
+    for (const { o, f } of this.oscs) o.frequency.setTargetAtTime(f * k, t, 5);
+    this.droneGain.gain.setTargetAtTime(0.11 * (1 + 0.3 * w.air.dim) * (1 - 0.8 * rest) * (1 - 0.5 * wave), t, 2.5);
+    this.airGain.gain.setTargetAtTime(0.16 * (1 + 0.5 * Math.max(0, w.air.haze) + 0.35 * rest + 0.9 * wave), t, 1.5);
   }
 }

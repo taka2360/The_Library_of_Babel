@@ -17,6 +17,7 @@ export function createDust(count = 2200) {
     uniforms: {
       uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uBox: { value: 9.0 },
       uLamp: { value: L }, uColor: { value: new THREE.Color(1.0, 0.76, 0.5) }, uScale: { value: 1 },
+      uLevel: { value: 1 }, // いまの室の灯りの明るさ × 目の慣れ
     },
     vertexShader: /* glsl */ `
       attribute float aSeed;
@@ -40,11 +41,11 @@ export function createDust(count = 2200) {
         gl_PointSize = (0.6 + aSeed * 1.4) * uScale * 7.0 / -mv.z;
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 uColor; varying float vB;
+      uniform vec3 uColor; uniform float uLevel; varying float vB;
       void main() {
         vec2 c = gl_PointCoord - 0.5;
         float a = smoothstep(0.5, 0.0, length(c));
-        gl_FragColor = vec4(uColor * a * vB * 1.6, 1.0);
+        gl_FragColor = vec4(uColor * a * vB * 1.6 * uLevel, 1.0);
       }`,
   });
   const pts = new THREE.Points(g, mat);

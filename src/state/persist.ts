@@ -11,15 +11,18 @@ export interface Settings {
   grain: boolean;
   vignette: boolean;
   chroma: boolean;
+  /** ランプの揺らぎと、回廊を渡る翳り */
+  flicker: boolean;
 }
 export const DEFAULT_SETTINGS: Settings = {
   headBob: true, fov: 70, sensitivity: 1, volume: 0.7, quality: 'auto', grain: false, vignette: false, chroma: false,
+  flicker: !matchMedia('(prefers-reduced-motion: reduce)').matches,
 };
 
 export interface Place { q: number; r: number; z: number; x: number; zz: number; yaw: number; pitch: number }
 export interface BookRef { wall: number; shelf: number; vol: number; page: number }
 
-const KS = 'babel.settings.v1', KP = 'babel.place.v1';
+const KS = 'babel.settings.v1', KP = 'babel.place.v1', KW = 'babel.walked.v1';
 
 export function loadSettings(): Settings {
   try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(KS) || '{}') }; } catch { return { ...DEFAULT_SETTINGS }; }
@@ -31,6 +34,14 @@ export function loadPlace(): Place | null {
 }
 export function savePlace(p: Place) { try { localStorage.setItem(KP, JSON.stringify(p)); } catch { /* */ } }
 export function clearPlace() { try { localStorage.removeItem(KP); } catch { /* */ } }
+
+/** これまでに歩いた距離（m）と、通った室の数 */
+export interface Walked { m: number; rooms: number }
+export function loadWalked(): Walked {
+  try { const w = JSON.parse(localStorage.getItem(KW) || 'null'); if (w && Number.isFinite(w.m) && Number.isFinite(w.rooms)) return w; } catch { /* */ }
+  return { m: 0, rooms: 0 };
+}
+export function saveWalked(w: Walked) { try { localStorage.setItem(KW, JSON.stringify(w)); } catch { /* */ } }
 
 const int = (v: string | null) => (v !== null && /^-?\d+$/.test(v) ? parseInt(v, 10) : null);
 const num = (v: string | null) => (v !== null && Number.isFinite(parseFloat(v)) ? parseFloat(v) : null);

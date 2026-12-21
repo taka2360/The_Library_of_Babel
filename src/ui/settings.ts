@@ -16,6 +16,7 @@ const css = /* css */ `
   font-family: inherit; letter-spacing: .25em; padding: 7px 14px; cursor: pointer; }
 #title .actions button:hover { border-color: rgba(217,207,191,.85); }
 #title .status { margin-top: 12px; height: 1em; font-size: 11px; letter-spacing: .2em; color: #b9ad98; }
+#title .walked { margin-top: 10px; font-size: 11px; letter-spacing: .2em; color: #6f6656; }
 #title .resume { margin-top: 18px; font-size: 11px; letter-spacing: .25em; color: #8c8272; }
 `;
 
@@ -23,6 +24,7 @@ export interface SettingsUI {
   el: HTMLElement;
   status(t: string): void;
   setResume(t: string): void;
+  setWalked(t: string): void;
   showPaused(paused: boolean): void;
 }
 
@@ -33,6 +35,8 @@ export function createSettingsUI(
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   const resume = document.createElement('div'); resume.className = 'resume';
   host.appendChild(resume);
+  const walked = document.createElement('div'); walked.className = 'walked';
+  host.appendChild(walked);
   const el = document.createElement('div');
   el.id = 'settings';
   el.innerHTML = `
@@ -43,6 +47,7 @@ export function createSettingsUI(
     <label>マウス感度</label><div class="row"><input type="range" data-k="sensitivity" min="0.3" max="2.5" step="0.05"><span class="val" data-v="sensitivity"></span></div>
     <label>音量</label><div class="row"><input type="range" data-k="volume" min="0" max="1" step="0.01"><span class="val" data-v="volume"></span></div>
     <label>頭の揺れ</label><div class="row"><input type="checkbox" data-k="headBob"><span>歩くときに視点を揺らす（酔いやすい方はオフに）</span></div>
+    <label>灯りの揺らぎ</label><div class="row"><input type="checkbox" data-k="flicker"><span>弱った灯りが揺れ、ときどき翳りが回廊を渡る</span></div>
     <label>映画的な効果</label><div class="row">
       <label><input type="checkbox" data-k="grain"> 粒子</label>
       <label><input type="checkbox" data-k="vignette"> 周辺減光</label>
@@ -88,6 +93,7 @@ export function createSettingsUI(
     el,
     status(t) { status.textContent = t; clearTimeout(timer); timer = window.setTimeout(() => (status.textContent = ''), 3500); },
     setResume(t) { resume.textContent = t; },
+    setWalked(t) { walked.textContent = t; },
     showPaused(p) { el.style.display = p ? '' : 'none'; act.style.display = p ? '' : 'none'; },
   };
 }

@@ -18,11 +18,13 @@
     #title .keys { margin-top: 18px; font-size: 11px; letter-spacing: .15em; color: var(--dim); }
     #loading { margin-top: 44px; font-size: 11px; letter-spacing: .3em; color: var(--dim); }
     #loc { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); font-size: 12px; letter-spacing: .35em;
-      color: rgba(217,207,191,.55); pointer-events: none; z-index: 2; white-space: nowrap; }
+      color: rgba(217,207,191,.55); pointer-events: none; z-index: 2; white-space: nowrap; transition: opacity 1.6s; }
+    #notice { position: fixed; left: 50%; bottom: 58px; transform: translateX(-50%); font-size: 12px; letter-spacing: .3em;
+      color: rgba(217,207,191,.7); pointer-events: none; z-index: 2; white-space: nowrap; opacity: 0; transition: opacity .8s; }
     #perf { position: fixed; left: 10px; top: 10px; font: 11px/1.5 ui-monospace, Consolas, monospace; color: #9f9; background: rgba(0,0,0,.5);
       padding: 6px 8px; z-index: 3; white-space: pre; display: none; }
     #cross { position: fixed; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; border-radius: 50%;
-      background: rgba(230,220,200,.35); pointer-events: none; z-index: 2; }
+      background: rgba(230,220,200,.35); pointer-events: none; z-index: 2; opacity: 0; transition: opacity .3s; }
     #hint { position: fixed; left: 50%; top: calc(50% + 26px); transform: translateX(-50%); font-size: 11px; letter-spacing: .3em;
       color: rgba(230,220,200,.6); pointer-events: none; z-index: 2; opacity: 0; transition: opacity .25s; white-space: nowrap; }
     #mobile button { margin-top: 1.6em; background: none; border: 1px solid rgba(217,207,191,.5); color: var(--ink); font: inherit; letter-spacing: .3em; padding: .7em 1.4em; }
@@ -34,6 +36,7 @@
   <canvas id="gl"></canvas>
   <div id="cross"></div>
   <div id="loc"></div>
+  <div id="notice" role="status"></div>
   <div id="perf"></div>
   <div id="hint">クリック / E　本を手に取る</div>
   <div id="title">
@@ -41,7 +44,7 @@
     <div class="quote">宇宙（ほかの者たちは図書館と呼ぶ）は、不定の、おそらくは無限の数の六角形の回廊で成り立っている。<br>中央には大きな換気孔があり、低い手すりで囲まれている。</div>
     <div id="loading">準備しています…</div>
     <div class="enter" style="display:none">クリックして入る</div>
-    <div class="keys" style="display:none">WASD 移動 · Shift 早歩き · マウス 視点 · クリック / E 本を読む · M マップ · F 本を探す · 階段は入口から螺旋に沿って歩く · F3 計測 · Esc 一時停止</div>
+    <div class="keys" style="display:none">WASD 移動 · Space 歩き続ける · Shift 早歩き · マウス 視点 · クリック / E 本を読む · M マップ · F 本を探す · 階段は入口から螺旋に沿って歩く · F3 計測 · Esc 一時停止</div>
   </div>
   <div id="mobile" style="flex-direction:column">この図書館は PC のブラウザで歩くために作られています。<br>キーボードとマウスのある環境で開いてください。<br><button id="mobile-map">マップだけを見る</button></div>
   <script type="module" src="/src/main.ts"></script>

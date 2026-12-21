@@ -76,7 +76,11 @@ export class Post {
     const passes = this.composer.passes;
     let last = -1;
     passes.forEach((p, i) => { if (p.enabled) last = i; });
-    passes.forEach((p, i) => { p.renderToScreen = i === last; });
+    passes.forEach((p, i) => {
+      p.renderToScreen = i === last;
+      // 暗い場面の階調の縞を、画面へ描く最後のパスのごく弱いノイズで散らす
+      if (p instanceof EffectPass && p.dithering !== (i === last)) p.dithering = i === last;
+    });
   }
 
   resize() {

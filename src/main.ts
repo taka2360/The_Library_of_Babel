@@ -288,6 +288,8 @@ canvas.addEventListener('mousedown', (e) => {
 
 // ── マップ ──
 function openMap() { setMode('map'); map.open(); audio.page(); }
+// 層が変わるたび、遠くで頁をめくる音
+map.onChapter = () => audio.page(1.2, 0);
 map.onClose = () => {
   if (map.standalone) return;
   if (returnToSearch) { returnToSearch = false; setMode('search'); searchUI.open(); return; }

@@ -1,18 +1,20 @@
 import * as THREE from 'three';
-import { A, P, D, H, HALL_HW, SHELF_WALLS } from './world/layout';
+import { A, CEIL, P, D, H, HALL_HW, SHELF_WALLS } from './world/layout';
 import { buildCell, buildShaftCell, buildExtras } from './world/cell';
-import { createLibraryMaterials, createDepthPrepassMaterial, FOG } from './render/libraryMaterial';
+import { createLibraryMaterials, createDepthPrepassMaterial, createNoiseTexture, FOG } from './render/libraryMaterial';
 import { bakeAO } from './render/bake';
 import { LibraryStreamer, SLOTS } from './world/streaming';
 import { LampField } from './world/lamps';
-import { climateAt, findCell, cellState } from './world/climate';
-import { FallingPapers } from './world/papers';
+import { createPropTable } from './world/props';
+import { airHere, cellState, census, findCell, force, list, regionAt, type Air } from './world/anomaly';
+import { DriftField } from './world/drift';
+import type { Placed } from './render/airEffect';
 import { Eye } from './render/exposure';
 import { setObstacles } from './player/collision';
 import { Post, Quality } from './render/post';
 import { AutoQuality, gpuName, initialQuality } from './render/quality';
 import { Player } from './player/controls';
-import { createDust } from './world/dust';
+import { createDust, moveDust } from './world/dust';
 import { pickBook, Hit } from './book/picking';
 import { Reader } from './book/reader';
 import { MapView } from './map/MapView';
@@ -34,18 +36,17 @@ const scene = new THREE.Scene();
 const voidColor = new THREE.Color(0, 0, 0); // 描いていない遠くの室の代わりの色。毎フレーム霧に合わせる
 scene.background = voidColor;
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 220);
-const post = new Post(renderer, scene, camera);
+const noise = createNoiseTexture();
+const post = new Post(renderer, scene, camera, noise);
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); post.resize(); });
 
 const lamps = new LampField(SLOTS);
-const materials = createLibraryMaterials(lamps.tex, lamps.wave);
+const materials = createLibraryMaterials(lamps, createPropTable(), noise);
 const material = materials[0]; // uniform は 3 つの材質で共有
 const eye = new Eye();
-const papers = new FallingPapers();
-scene.add(papers.mesh);
+const drifts = new DriftField();
 const player = new Player(canvas);
 const dust = createDust();
-scene.add(dust);
 const reader = new Reader();
 const map = new MapView();
 const audio = new Ambience();
@@ -73,8 +74,8 @@ function applySettings() {
   player.settings.fov = settings.fov;
   player.settings.sensitivity = settings.sensitivity;
   lamps.flicker = settings.flicker ? 1 : 0;
-  if (!settings.flicker) lamps.endWave();
-  material.uniforms.uFlicker.value = lamps.flicker;
+  if (!settings.flicker) lamps.events.end();
+  lamps.refresh();
   audio.setVolume(settings.volume);
   auto.enabled = settings.quality === 'auto';
   const q: Quality = settings.quality === 'auto' ? auto.current : settings.quality;
@@ -198,25 +199,35 @@ async function init() {
   ];
   await bakeAO(full, nb, { rays: 14, maxDist: 0.65, label: 'full' }, (f) => { ui.loading.textContent = `光を焼き付けています… ${Math.round(f * 85)}%`; });
   await bakeAO(low, nb, { rays: 10, maxDist: 0.65, label: 'low' }, (f) => { ui.loading.textContent = `光を焼き付けています… ${85 + Math.round(f * 15)}%`; });
-  // 室ごとに違う小物は、AO を焼かずに別の形状として渡す（ない室の床に影だけが残らないように）
-  const extras = [buildExtras(0), buildExtras(1)]; // 中景にも要る（遠くの室の椅子なども見えるように）
   const tBake = performance.now() - t0 - tBuild;
   console.info(`[babel] gpu="${gpu}" quality=${post.quality} verts full=${full.attributes.position.count} low=${low.attributes.position.count} shaft=${shaft.attributes.position.count} build=${tBuild.toFixed(0)}ms bake=${tBake.toFixed(0)}ms`);
-  streamer = new LibraryStreamer([full, low, shaft, ...extras], materials, createDepthPrepassMaterial(), lamps);
+  streamer = new LibraryStreamer([full, low, shaft, buildExtras()], materials, createDepthPrepassMaterial(material.uniforms), lamps);
   streamer.onObstacles = setObstacles;
+  // シェーダーは、描き始める前にまとめて用意する（はじめて異変の室が見えた瞬間に止まらないように）
+  ui.loading.textContent = '灯りをともしています…';
+  await post.warmUp([...streamer.meshes, drifts.group, dust]);
+  scene.add(drifts.group, dust);
   streamer.meshes.forEach((m) => scene.add(m));
+  scene.add(streamer.props.group);
   ui.loading.style.display = 'none';
   ui.enter.style.display = '';
   ui.keys.style.display = '';
   settingsUI.showPaused(true);
-  (window as any).__babel = { lamps, eye, papers, goto, cellState, climateAt, player, renderer, post, material, camera, streamer, reader, map, audio, openBook, setMode: (m: Mode) => setMode(m) };
+  (window as any).__babel = { lamps, eye, drifts, goto, show, list, census, regionAt, cellState, airHere, player, renderer, post, material, camera, streamer, reader, map, audio, openBook, setMode: (m: Mode) => setMode(m) };
 }
 
-/** 開発用: 指定した特異な室へ移る（__babel.goto('flood') など。skip で何番目に近い室か） */
-function goto(kind: Parameters<typeof findCell>[0], skip = 0) {
-  const c = findCell(kind, { q: player.q, r: player.r, z: player.z }, skip);
+/** 開発用: その異変のある、近くの室へ移る（__babel.goto('floor.flood') や 'theme.crimson'、'region.moon' など。skip で何番目に近い室か） */
+function goto(id: string, skip = 0) {
+  const c = findCell(id, { q: player.q, r: player.r, z: player.z }, skip);
   if (c) setPlace({ ...c, x: -3.4, zz: 1.2, yaw: -1.35, pitch: -0.08 });
   return c;
+}
+
+/** 開発用: いまの室に、決まった異変だけを出す（__babel.show(['light.hue', { h: 0.6 }], ['floor.flood'])。引数なしで元に戻る） */
+function show(...what: [string, Record<string, unknown>?][]) {
+  force(player.q, player.r, player.z, what.length ? what : null);
+  streamer?.refresh(); drifts.rebase(player.q, player.r, player.z);
+  return cellState(player.q, player.r, player.z);
 }
 
 function setMode(m: Mode) {
@@ -265,8 +276,9 @@ document.addEventListener('pointerlockerror', () => { if (mode === 'walk') ui.ti
 
 // ── 足音・頁の音 ──
 player.onStep = (s, foot) => {
-  const damp = player.onStair ? 0 : cellState(player.q, player.r, player.z).damp;
-  audio.step(s * 0.8, { stair: player.onStair, pan: foot * 0.13, wet: damp >= 1 ? 1 : damp * 0.5 });
+  const f = cellState(player.q, player.r, player.z).floor, damp = player.onStair ? 0 : f.damp;
+  audio.step(s * 0.8, { stair: player.onStair, pan: foot * 0.13, wet: damp >= 1 ? 1 : damp * 0.5, soft: player.onStair ? 0 : f.cover });
+  lastStep = clock.elapsedTime;
   audio.presence.onOwnStep(ear(), s);
 };
 const ear = () => ({
@@ -373,11 +385,36 @@ addEventListener('beforeunload', () => { countWalk(); if (streamer && !player.on
 
 const clock = new THREE.Clock();
 let fpsAcc = 0, fpsN = 0, fps = 0;
-const scatterTmp: THREE.Vector4[] = material.uniforms.uScatterPos.value;
 let lastLoc = '', locTime = 0;
 let cell = { q: NaN, r: NaN, z: NaN };
-let air = climateAt(0, 0, 0, 0, 0);
-const tint = new THREE.Color();
+let air: Air = airHere(0, 0, 0, 0, 0);
+/** 灯りの色（ゆっくり追いかける）、最後の足音の時刻 */
+const tint = new THREE.Color(1, 0.74, 0.46), tintNow = new THREE.Color();
+let lastStep = -9, fogLight = 1;
+
+/** 見えている室の空気の塊（霧・煙・光の柱…）を集める */
+const volumes: Placed[] = [];
+function gatherAir() {
+  volumes.length = 0;
+  const lit = (dr: number, dq: number, dz: number) => {
+    const out = new THREE.Vector3(), c = new THREE.Vector3();
+    for (const i of [0, 1] as const) out.add(lamps.halo(dr, dq, dz, i, c));
+    out.multiplyScalar(0.14);
+    if (lamps.glow(dr, dq, dz, 0, c, new THREE.Vector3())) out.addScaledVector(c, 0.12);
+    return out;
+  };
+  for (let dz = -1; dz <= 1; dz++) for (let dr = -4; dr <= 4; dr++) for (let dq = -1; dq <= 1; dq++) {
+    if (dz !== 0 && (dr !== 0 || dq !== 0)) continue;
+    for (const v of cellState(player.q + dq, player.r + dr, player.z + dz).volumes) {
+      const tall = v.ry > 9; // 換気孔を貫くものは、柱ごとに 1 つだけ
+      if (tall && dz !== 0) continue;
+      volumes.push({ v, x: dr * P + v.x, y: dz * H + v.y, z: dq * D + v.z, lit: lit(dr, dq, dz), y0: tall ? -1e3 : dz * H, y1: tall ? 1e3 : dz * H + CEIL });
+    }
+  }
+  const c = lamps.events.cloud(P);
+  if (c) volumes.push({ v: c, x: c.x, y: c.y, z: c.z, lit: lit(0, 0, 0), y0: 0, y1: CEIL });
+  return volumes;
+}
 
 function frame() {
   requestAnimationFrame(frame);
@@ -399,29 +436,34 @@ function frame() {
       // 歩いて隣へ移ったときだけ数える（URL や「はじめの六角形へ戻る」での移動は数えない）
       if (Math.abs(player.q - cell.q) + Math.abs(player.r - cell.r) + Math.abs(player.z - cell.z) === 1) walked.rooms++;
       cell = { q: player.q, r: player.r, z: player.z };
-      papers.rebase(cell.q, cell.r, cell.z);
+      drifts.rebase(cell.q, cell.r, cell.z);
       material.uniforms.uBase.value.set(cell.r, cell.z, cell.q);
     }
-    lamps.update(t, walking ? dt : 0);
     player.applyCamera(camera);
+    lamps.update(t, dt, walking ? dt : 0, { x: player.pos.x, z: player.pos.z, yaw: player.yaw, step: Math.exp(-(t - lastStep) * 3.2), still: player.still });
     streamer.cull(camera, t);
     // 区域の空気: 霧・散乱・色を、歩くにつれてなめらかに寄せる
-    air = climateAt(player.q, player.r, player.z, player.pos.x, player.pos.z);
+    air = airHere(player.q, player.r, player.z, player.pos.x, player.pos.z);
     audio.update(ear(), walking ? dt : 0, { lamps, air, moving: player.still === 0, still: walking ? player.still : 0 });
     const mu = material.uniforms;
-    mu.uFogDensity.value = FOG.density * (1 + air.haze * (air.haze > 0 ? 1.1 : 0.35));
-    mu.uScatter.value = FOG.scatter * (1 + Math.max(0, air.haze) * 1.6);
-    lamps.tint(tint);
-    (mu.uScatterTint.value as THREE.Color).lerp(tint, 1 - Math.exp(-dt * 1.2));
-    mu.uScatterCount.value = streamer.scatterLamps(camera.position, scatterTmp);
+    const here = (lamps.level(0, 0, 0, 0) + lamps.level(0, 0, 0, 1)) / 2;
+    mu.uFogDensity.value = FOG.density * Math.pow(2, air.haze);
+    mu.uScatter.value = FOG.scatter * air.glow;
+    mu.uDesat.value = air.desat;
+    // 霧の明るさは、その場の灯りにも引かれる
+    fogLight += (0.3 + 0.7 * Math.min(here, 1.4) - fogLight) * (1 - Math.exp(-dt * 1.5));
+    mu.uFogColor.value.setRGB(FOG.color[0] * air.fr * fogLight, FOG.color[1] * air.fg * fogLight, FOG.color[2] * air.fb * fogLight);
+    tint.lerp(lamps.tint(tintNow), 1 - Math.exp(-dt * 1.2));
+    mu.uScatterCount.value = streamer.scatterLamps(camera.position, mu.uScatterPos.value, mu.uScatterCol.value);
     mu.uTime.value = t;
     mu.uExposure.value = eye.update(dt, lamps, player.pos.x, player.pos.z, player.onStair);
-    const here = (lamps.level(0, 0, 0, 0) + lamps.level(0, 0, 0, 1)) / 2;
-    papers.update(t, tint, here, eye.value, mu.uFogDensity.value);
-    voidColor.copy(mu.uScatterTint.value).multiplyScalar(mu.uScatter.value * 3.5 * here).add(mu.uFogColor.value).multiplyScalar(eye.value);
+    drifts.update(t, dt, lamps, eye.value, mu.uFogDensity.value);
+    post.air.set(camera, gatherAir(), { time: t, exposure: eye.value, sat: air.sat });
+    voidColor.copy(tint).multiplyScalar(mu.uScatter.value * 3.5 * here).add(mu.uFogColor.value).multiplyScalar(eye.value);
     const du = (dust.material as THREE.ShaderMaterial).uniforms;
     du.uTime.value = t; du.uCam.value.copy(camera.position); du.uScale.value = renderer.getPixelRatio() * innerHeight / 900;
-    du.uLevel.value = here * eye.value; du.uColor.value.copy(mu.uScatterTint.value);
+    du.uLevel.value = here * eye.value; du.uColor.value.copy(tint);
+    moveDust(dust, dt, air);
     // 現在地の表示: 変わってから数秒だけ。あとはホールの銘板を読めばよい
     const loc = `回廊 ${player.q}　·　室 ${player.r}　·　階 ${player.floor}`;
     if (loc !== lastLoc) { lastLoc = loc; locTime = t; ui.loc.textContent = loc; }

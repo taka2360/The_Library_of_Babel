@@ -4,6 +4,7 @@ import {
   SMAAEffect, VignetteEffect, NoiseEffect, ChromaticAberrationEffect, BlendFunction,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
+import { AirEffect } from './airEffect';
 
 export type Quality = 'low' | 'medium' | 'high' | 'ultra';
 
@@ -13,6 +14,7 @@ export class Post {
   composer: EffectComposer;
   private ao: any;
   private bloom: BloomEffect;
+  /** 霧・煙・光の柱と、画面全体の彩度 */ readonly air: AirEffect;
   private fxPass: EffectPass;
   private aaPass: EffectPass;
   private extraPass: EffectPass | null = null;
@@ -20,7 +22,8 @@ export class Post {
   private maxSamples = 0;
   fx: FxToggles = { grain: false, vignette: false, chroma: false };
 
-  constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {
+  constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, noise: THREE.Data3DTexture) {
+    this.air = new AirEffect(noise);
     this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType });
     this.composer.addPass(new RenderPass(scene, camera));
     this.ao = new N8AOPostPass(scene, camera, innerWidth, innerHeight);
@@ -31,7 +34,7 @@ export class Post {
     this.composer.addPass(this.ao);
     this.bloom = new BloomEffect({ intensity: 0.55, luminanceThreshold: 0.9, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.7 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-    this.fxPass = new EffectPass(camera, this.bloom, tone);
+    this.fxPass = new EffectPass(camera, this.air, this.bloom, tone);
     this.composer.addPass(this.fxPass);
     this.aaPass = new EffectPass(camera, new SMAAEffect());
     this.maxSamples = (renderer.capabilities as any).maxSamples ?? 0;
@@ -89,4 +92,15 @@ export class Post {
   }
 
   render(dt: number) { this.composer.render(dt); }
+
+  /** 描き始める前に、シェーダーを用意する。描く先（浮動小数の画面外）を合わせないと、別のシェーダーとして作り直しになる */
+  async warmUp(objects: THREE.Object3D[]) {
+    const hold = new THREE.Scene(), t = this.renderer.getRenderTarget();
+    hold.add(...objects);
+    this.renderer.setRenderTarget(this.composer.inputBuffer);
+    const done = this.renderer.compileAsync(hold, this.camera);
+    this.renderer.setRenderTarget(t);
+    // 裏の画面では進みが遅いことがあるので、待つのは長くても 20 秒まで
+    await Promise.race([done, new Promise((r) => setTimeout(r, 20000))]);
+  }
 }

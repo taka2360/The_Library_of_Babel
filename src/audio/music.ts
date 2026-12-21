@@ -1,5 +1,5 @@
 import { hash01, mulberry32 } from '../world/layout';
-import { climate } from '../world/climate';
+import { airAt } from '../world/anomaly/air';
 import { Emitter, Listener, Spot, distanceTo } from './spatial';
 
 // 遠い音楽。一部の区域で、どこか別の階から、古い蓄音機のような緩い三拍子がかすかに聞こえる。
@@ -94,7 +94,7 @@ export class FarMusic {
         x: 5.6, y: 1.2, w: 1.4,
       };
       const d = distanceTo(l, s);
-      if (d < bd && d > SILENT && climate(s.q, s.r, s.z).music > 0.45) { bd = d; best = s; bk = key; }
+      if (d < bd && d > SILENT && airAt(s.q, s.r, s.z).music > 0.45) { bd = d; best = s; bk = key; }
     }
     if (bk === this.key) return;
     if (!best) { if (this.site) this.stop(); return; }

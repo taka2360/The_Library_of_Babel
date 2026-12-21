@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { P, D, H } from './layout';
-import { MAX_SCATTER, partOf } from '../render/libraryMaterial';
-import { cellState, cellObstacles, revisit, REVISIT_SEC, CellState } from './climate';
-import type { LampField } from './lamps';
+import { MAX_SCATTER } from '../render/libraryMaterial';
+import { cellState, cellObstacles, propsOf, revisit, REVISIT_SEC, CellState } from './anomaly';
+import { FULL, type LampField } from './lamps';
+import { PropField, PropRoom, splitParts } from './props';
 
 // プレイヤーの基準セルのまわりに、3 段階の詳細度のセルをインスタンス描画で並べる。
 //   0: 近景（本 1 冊ずつ）  1: 中景（本棚は一枚板）  2: 換気孔越しの遠景（縁と手すりだけ）
@@ -43,24 +44,15 @@ export const SLOTS = layoutSlots();
 // セル 1 つ分（室＋ホール＋横通路、上のスラブと階段まで）を包む箱。セル局所座標
 const CELL_BOX = new THREE.Box3(new THREE.Vector3(-4.3, -0.5, -4.4), new THREE.Vector3(P - 3.4, H + 0.6, D - 1.5));
 
-/** 三角形を材質の組ごとに分けた索引 */
-function splitParts(g: THREE.BufferGeometry): THREE.BufferAttribute[] {
-  const mat = g.attributes.aMat, src = g.index, n = src ? src.count : g.attributes.position.count;
-  const parts: number[][] = [[], [], []];
-  for (let i = 0; i < n; i += 3) {
-    const a = src ? src.getX(i) : i, b = src ? src.getX(i + 1) : i + 1, c = src ? src.getX(i + 2) : i + 2;
-    parts[partOf(Math.round(mat.getX(a)))].push(a, b, c);
-  }
-  return parts.map((p) => new THREE.BufferAttribute(new Uint32Array(p), 1));
-}
-
 export class LibraryStreamer {
   /** 描画するメッシュ（深度の前処理パス用と本描画用） */
   meshes: THREE.Mesh[] = [];
   /** 詳細度ごとの形状（全体と、材質の組ごと。頂点とインスタンス属性は共有） */
-  private geos: THREE.InstancedBufferGeometry[][] = [];
-  /** 室ごとのインスタンス属性: aCell = 位置と乱数、aState = 小物・扉・階段の選択、aClim = 湿り・背表紙の色 */
-  private attrs: { cell: THREE.InstancedBufferAttribute; state: THREE.InstancedBufferAttribute; clim: THREE.InstancedBufferAttribute }[] = [];
+  private geos: { all: THREE.InstancedBufferGeometry[]; meshes: THREE.Mesh[]; parts: THREE.BufferAttribute[] }[] = [];
+  /** 室ごとのインスタンス属性: aCell = 位置と乱数、aState = 灯りと見た目の表の列・扉と階段の様子・室の印（lamps.ts の FLAG） */
+  private attrs: { cell: THREE.InstancedBufferAttribute; state: THREE.InstancedBufferAttribute }[] = [];
+  /** 小物 */
+  readonly props: PropField;
   private slots = SLOTS;
   private states: CellState[] = [];
   /** 当たり判定のある小物が変わったとき（基準の室からの座標の円） */
@@ -76,42 +68,44 @@ export class LibraryStreamer {
   private visible = new Uint8Array(this.slots.length);
   private dirty = true;
 
-  /** geos = 詳細度 0-2 の形状と、詳細度 0-1 の小物（3 + 詳細度）。小物は、それがある室だけに描く */
+  /** geos = 詳細度 0-2 の形状と、扉の奥（扉に異変のある室だけに描く）。materials は createLibraryMaterials の並び */
   constructor(geos: THREE.BufferGeometry[], materials: THREE.ShaderMaterial[], depthMaterial: THREE.ShaderMaterial, readonly lamps: LampField) {
-    geos.forEach((g, layer) => {
+    this.props = new PropField(materials, depthMaterial, materials[0].uniforms.uProps.value);
+    // 並び: 0-2 = 異変のある室、3 = 扉の奥、4-6 = 異変のない室（軽いほうのシェーダーで描く）
+    [...geos, ...geos.slice(0, 3)].forEach((g, layer) => {
       const ig = new THREE.InstancedBufferGeometry();
       ig.index = g.index;
       for (const name in g.attributes) ig.setAttribute(name, g.attributes[name]);
-      const max = this.slots.filter((s) => s.lod === layer % 3).length + 4;
+      const max = this.slots.filter((s) => (layer === 3 ? s.lod < 2 : s.lod === layer % 4)).length + 4;
       const make = (name: string, n: number) => {
         const a = new THREE.InstancedBufferAttribute(new Float32Array(max * n), n);
         a.setUsage(THREE.DynamicDrawUsage);
         ig.setAttribute(name, a);
         return a;
       };
-      const attr = { cell: make('aCell', 4), state: make('aState', 4), clim: make('aClim', 2) };
+      const attr = { cell: make('aCell', 4), state: make('aState', 4) };
       ig.instanceCount = 0;
       const add = (geo: THREE.BufferGeometry, mat: THREE.Material, order: number) => {
         const m = new THREE.Mesh(geo, mat);
         m.renderOrder = order;
         m.frustumCulled = false;
         m.matrixAutoUpdate = false;
-        this.meshes.push(m);
+        this.meshes.push(m); meshes.push(m);
       };
       // 同じ形状を 2 回描く: 先に全体の深度だけ（renderOrder -1）、次に色を材質の組ごとに LEQUAL で。
       // 1 つのメッシュに材質の配列を渡すと、n8ao が透明物とみなして全体をもう一度描いてしまう
+      const all = [ig], meshes: THREE.Mesh[] = [], parts = this.geos[layer - 4]?.parts ?? splitParts(g);
       add(ig, depthMaterial, -1);
-      const all = [ig];
-      splitParts(g).forEach((index, part) => {
+      parts.forEach((index, part) => {
         if (!index.count) return;
         const pg = new THREE.InstancedBufferGeometry();
         pg.index = index;
         for (const name in ig.attributes) pg.setAttribute(name, ig.attributes[name]);
         pg.instanceCount = 0;
-        add(pg, materials[part], 0);
+        add(pg, materials[layer > 3 ? part + 3 : part], 0);
         all.push(pg);
       });
-      this.geos.push(all);
+      this.geos.push({ all, meshes, parts });
       this.attrs.push(attr);
     });
   }
@@ -123,11 +117,12 @@ export class LibraryStreamer {
     this.key = key;
     this.base = { q, r, z };
     this.refresh();
-    this.lamps.rebase(q, r, z);
   }
 
-  private refresh() {
+  /** 周囲の室の状態を求め直す（室の様子が変わったときにも呼ぶ） */
+  refresh() {
     const { q, r, z } = this.base;
+    this.lamps.rebase(q, r, z);
     this.slots.forEach((s, i) => { this.states[i] = cellState(q + s.dq, r + s.dr, z + s.dz); });
     const list: [number, number, number][] = [];
     for (let dr = -1; dr <= 1; dr++) for (let dq = -1; dq <= 1; dq++) {
@@ -163,38 +158,43 @@ export class LibraryStreamer {
     if (altered) this.refresh();
     if (!changed && !this.dirty) return;
     this.dirty = false;
-    const counts = this.attrs.map(() => 0);
+    const counts = this.attrs.map(() => 0), rooms: PropRoom[] = [];
     this.slots.forEach((s, i) => {
       if (!this.visible[i]) return;
       const st = this.states[i];
+      const index = this.lamps.indexOf(s.dr, s.dz, s.dq), flags = this.lamps.flags(s.dr, s.dq, s.dz);
       const put = (layer: number) => {
         const a = this.attrs[layer], n = counts[layer]++;
         a.cell.setXYZW(n, s.dr * P, s.dz * H, s.dq * D, st.seed);
-        a.state.setXYZW(n, st.room, st.hall, st.door, st.stair);
-        a.clim.setXY(n, st.damp, st.spine);
+        a.state.setXYZW(n, index, st.doors + st.missing * 16, flags, 0);
       };
-      put(s.lod);
-      if (s.lod < 2 && (st.room || st.hall || st.door)) put(3 + s.lod);
+      put(flags & FULL ? s.lod : 4 + s.lod);
+      if (s.lod < 2 && st.doors) put(3);
+      if (st.props.length) rooms.push({ x: s.dr * P, y: s.dz * H, z: s.dq * D, seed: st.seed, index, flags, props: propsOf(st) });
     });
+    this.props.fill(rooms, camera.position.x, camera.position.z);
     this.attrs.forEach((a, layer) => {
-      a.cell.needsUpdate = a.state.needsUpdate = a.clim.needsUpdate = true;
-      for (const g of this.geos[layer]) g.instanceCount = counts[layer];
+      a.cell.needsUpdate = a.state.needsUpdate = true;
+      for (const g of this.geos[layer].all) g.instanceCount = counts[layer];
+      for (const m of this.geos[layer].meshes) m.visible = counts[layer] > 0;
     });
   }
 
-  /** カメラに近いランプを散乱計算用に選ぶ */
-  scatterLamps(cam: THREE.Vector3, out: THREE.Vector4[]): number {
-    const cand: { p: THREE.Vector3; d: number; lv: number }[] = [];
-    for (let dz = -5; dz <= 5; dz++) for (let dr = -2; dr <= 2; dr++) for (let dq = 0; dq <= 0; dq++) {
-      if (Math.abs(dz) > 1 && (dr !== 0 || dq !== 0)) continue;
+  /** カメラに近い灯りを、光の散乱の計算用に選ぶ */
+  scatterLamps(cam: THREE.Vector3, pos: THREE.Vector3[], col: THREE.Vector3[]): number {
+    let n = 0;
+    const add = (p: THREE.Vector3, c: THREE.Vector3) => { const o = this.pool[n] ?? (this.pool[n] = { p: new THREE.Vector3(), c: new THREE.Vector3(), d: 0 }); o.p.copy(p); o.c.copy(c); o.d = p.distanceToSquared(cam); n++; };
+    for (let dz = -5; dz <= 5; dz++) for (let dr = -2; dr <= 2; dr++) {
+      if (Math.abs(dz) > 1 && dr !== 0) continue;
       for (const i of [0, 1] as const) {
-        const p = this.lamps.position(dr, dq, dz, i, new THREE.Vector3());
-        cand.push({ p, d: p.distanceToSquared(cam), lv: this.lamps.level(dr, dq, dz, i) });
+        this.lamps.position(dr, 0, dz, i, PT); this.lamps.halo(dr, 0, dz, i, CT); add(PT, CT);
+        if (Math.abs(dz) <= 1 && this.lamps.glow(dr, 0, dz, i, CT, PT)) add(PT, CT.multiplyScalar(0.55));
       }
     }
-    cand.sort((a, b) => a.d - b.d);
-    const n = Math.min(MAX_SCATTER, cand.length);
-    for (let i = 0; i < n; i++) out[i].set(cand[i].p.x, cand[i].p.y, cand[i].p.z, cand[i].lv);
-    return n;
+    const cand = this.pool.slice(0, n).sort((a, b) => a.d - b.d), m = Math.min(MAX_SCATTER, n);
+    for (let i = 0; i < m; i++) { pos[i].copy(cand[i].p); col[i].copy(cand[i].c); }
+    return m;
   }
+  private pool: { p: THREE.Vector3; c: THREE.Vector3; d: number }[] = [];
 }
+const PT = new THREE.Vector3(), CT = new THREE.Vector3();

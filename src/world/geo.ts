@@ -15,13 +15,19 @@ export const M = {
   STONE: 10,
   PLATE: 11,
   GLOW: 12,
+  /** つやのない面・つやのある面・炎。色は頂点の aBook（線形 RGB）で渡すので、小物を足すときに材質を増やさなくてよい */
+  MATTE: 13,
+  GLOSS: 14,
+  FLAME: 15,
 } as const;
 
-/**
- * 室ごとに現れたり消えたりする部品の印。同じ組 (group) の中で、室の状態が選んだもの (choice) だけが描かれる。
- * 番号は climate.ts の V と選択肢（ROOM, HALL, DOOR, STAIR）
- */
-export const variant = (group: number, choice: number) => group * 16 + choice;
+/** 室ごとに様子の変わる、建物の部品の印（頂点シェーダーが aVar で見分ける） */
+export const PART_OF = { BED_LEAF: 1, WC_LEAF: 2, BED_ROOM: 3, WC_ROOM: 4, STEP: 5, SHELF_BOOK: 6, BED_LIGHT: 7, WC_LIGHT: 8 } as const;
+/** group = PART_OF、choice = その中の番号（段の番号など、0..15） */
+export const variant = (group: number, choice = 0) => group * 16 + choice;
+
+/** 小物の表（props.ts と libraryMaterial.ts の uProps）の幅と高さ。小物 1 つに 4 画素を使う */
+export const PROP_COLS = 256, PROP_ROWS = 80;
 
 type V3 = THREE.Vector3;
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -41,8 +47,10 @@ export class Geo {
   mat: number[] = [];
   book: number[] = [];
   vars: number[] = [];
-  /** 0 = 常にある。ほかは variant() の印: 室の状態が選んだときだけ現れる */
+  /** 0 = 常に同じ姿。ほかは variant() の印: 室の状態によって、消えたり動いたりする */
   curVar = 0;
+  /** aBook の既定値。MATTE・GLOSS・FLAME では色 */
+  curBook: [number, number, number] = [0, 0, 0];
 
   private vert(p: V3, n: V3, u: number, w: number, m: number, b?: [number, number, number]) {
     this.pos.push(p.x, p.y, p.z);
@@ -51,7 +59,7 @@ export class Geo {
     this.mat.push(m);
     this.vars.push(this.curVar);
     if (b) this.book.push(b[0], b[1], b[2]);
-    else this.book.push(0, 0, 0);
+    else this.book.push(...this.curBook);
   }
 
   tri(a: V3, b: V3, c: V3, n: V3, ua: [number, number], ub: [number, number], uc: [number, number], m: number, bk?: [number, number, number]) {
@@ -183,6 +191,49 @@ export class Geo {
     g.setAttribute('aVar', new THREE.Float32BufferAttribute(this.vars, 1));
     g.setAttribute('aAO', new THREE.Float32BufferAttribute(new Float32Array(this.count).fill(1), 1));
     return g;
+  }
+}
+
+/** 楕円体 */
+export function sphereInto(g: Geo, cx: number, cy: number, cz: number, rx: number, ry: number, rz: number, m: number, ws = 12, hs = 8) {
+  for (let j = 0; j < hs; j++) for (let i = 0; i < ws; i++) {
+    const P = (ii: number, jj: number) => {
+      const th = (ii / ws) * Math.PI * 2, ph = (jj / hs) * Math.PI;
+      const n = v(Math.sin(ph) * Math.cos(th), Math.cos(ph), Math.sin(ph) * Math.sin(th));
+      return { p: v(cx + n.x * rx, cy + n.y * ry, cz + n.z * rz), n: v(n.x / rx, n.y / ry, n.z / rz).normalize() };
+    };
+    const a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), d = P(i, j + 1);
+    const n = a.n.clone().add(b.n).add(c.n).add(d.n).normalize();
+    if (j > 0) g.tri(a.p, b.p, c.p, n, [0, 0], [1, 0], [1, 1], m);
+    if (j < hs - 1) g.tri(a.p, c.p, d.p, n, [0, 0], [1, 1], [0, 1], m);
+  }
+}
+
+/** 2 点間を結ぶ細い角材 */
+export function beam(g: Geo, a: V3, b: V3, w: number, h: number, m: number) {
+  const dir = b.clone().sub(a);
+  const len = dir.length();
+  dir.normalize();
+  const up = Math.abs(dir.y) > 0.95 ? v(1, 0, 0) : v(0, 1, 0);
+  const side = up.clone().cross(dir).normalize();
+  const up2 = dir.clone().cross(side).normalize();
+  const mtx = new THREE.Matrix4().makeBasis(side, up2, dir);
+  mtx.setPosition(a.clone().add(b).multiplyScalar(0.5));
+  g.box(mtx, w, h, len, m);
+}
+
+/** 回転体: profile = [半径, 高さ] の列（下から上へ、または外形に沿って）。面はなめらかにつながる */
+export function lathe(g: Geo, profile: [number, number][], segs: number, m: number, cx = 0, cz = 0) {
+  for (let k = 0; k + 1 < profile.length; k++) {
+    const [r0, y0] = profile[k], [r1, y1] = profile[k + 1];
+    const l = Math.hypot(r1 - r0, y1 - y0) || 1, nr = (y1 - y0) / l, ny = -(r1 - r0) / l;
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2, am = (a0 + a1) / 2;
+      const p = (r: number, y: number, a: number) => v(cx + Math.cos(a) * r, y, cz + Math.sin(a) * r);
+      const n = v(Math.cos(am) * nr, ny, Math.sin(am) * nr);
+      if (r0 > 1e-6) g.tri(p(r0, y0, a0), p(r0, y0, a1), p(r1, y1, a1), n, [0, 0], [1, 0], [1, 1], m);
+      if (r1 > 1e-6) g.tri(p(r0, y0, a0), p(r1, y1, a1), p(r1, y1, a0), n, [0, 0], [1, 1], [0, 1], m);
+    }
   }
 }
 

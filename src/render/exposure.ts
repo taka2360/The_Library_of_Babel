@@ -17,7 +17,7 @@ export class Eye {
   private first = true;
 
   update(dt: number, lamps: LampField, x: number, z: number, onStair: boolean): number {
-    const room = (dr: number) => (lamps.level(dr, 0, 0, 0) + lamps.level(dr, 0, 0, 1)) / 2;
+    const room = (dr: number) => (lamps.level(dr, 0, 0, 0) + lamps.level(dr, 0, 0, 1)) / 2 + lamps.other(dr);
     const own = room(0), prev = room(-1), next = room(1);
     const near = own + (prev + next) * 0.04;
     const across = x > 0 ? next : prev;

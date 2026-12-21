@@ -2,7 +2,19 @@ import * as THREE from 'three';
 import { P, D, H, lampPositions } from './layout';
 
 // 光の中を漂う埃。カメラのまわりの箱に巡回配置し、近くのランプほど明るく光る。
-export function createDust(count = 2200) {
+// 量・落ちる速さ・横へ流れる速さは、区域や室の空気（anomaly/air.ts の dust, fall, drift）で変わる。
+
+/** もとの量と、増やせる上限（倍率） */
+const BASE = 2200, MOST = 3.2;
+const BOX = 9;
+/** 埃の量と動きを変える。動いた距離はここで足し合わせるので、速さが変わっても飛ばない */
+export function moveDust(p: THREE.Points, dt: number, o: { dust: number; fall: number; drift: number }) {
+  const u = (p.material as THREE.ShaderMaterial).uniforms, m = u.uMove.value as THREE.Vector3;
+  m.y = (m.y - 0.011 * o.fall * dt) % BOX;
+  m.x = (m.x + 0.35 * o.drift * dt) % BOX;
+  p.geometry.setDrawRange(0, Math.round(BASE * Math.min(MOST, Math.max(0, o.dust))));
+}
+export function createDust(count = BASE * MOST) {
   const g = new THREE.BufferGeometry();
   const pos = new Float32Array(count * 3), seed = new Float32Array(count);
   for (let i = 0; i < count; i++) {
@@ -15,16 +27,17 @@ export function createDust(count = 2200) {
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: {
-      uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uBox: { value: 9.0 },
+      uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uBox: { value: BOX }, uMove: { value: new THREE.Vector3() },
       uLamp: { value: L }, uColor: { value: new THREE.Color(1.0, 0.76, 0.5) }, uScale: { value: 1 },
       uLevel: { value: 1 }, // いまの室の灯りの明るさ × 目の慣れ
     },
     vertexShader: /* glsl */ `
       attribute float aSeed;
-      uniform float uTime; uniform vec3 uCam; uniform float uBox; uniform vec3 uLamp[2]; uniform float uScale;
+      uniform float uTime; uniform vec3 uCam, uMove; uniform float uBox; uniform vec3 uLamp[2]; uniform float uScale;
       varying float vB;
       void main() {
-        vec3 drift = vec3(sin(uTime * 0.05 + aSeed * 40.0) * 0.3, -0.012 * uTime * (0.4 + aSeed), cos(uTime * 0.04 + aSeed * 17.0) * 0.3);
+        // 速さは 1 倍か 2 倍（箱の大きさで割った余りだけを渡しているので、整数倍でないとつながらない）
+        vec3 drift = vec3(sin(uTime * 0.05 + aSeed * 40.0) * 0.3, 0.0, cos(uTime * 0.04 + aSeed * 17.0) * 0.3) + uMove * (1.0 + floor(aSeed * 2.0));
         vec3 p = position * uBox + drift;
         p = mod(p - uCam + uBox * 0.5, uBox) - uBox * 0.5 + uCam;
         // セル局所へ（構造は周期的）

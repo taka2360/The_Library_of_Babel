@@ -13,7 +13,7 @@ export const ACTS: Act[] = [
   { n: 'Ⅳ', title: '天球', en: 'THE KNOWN COSMOS', from: 9, line: '地球も太陽も銀河も、この図書館の区画の一つにすぎない。' },
   { n: 'Ⅴ', title: '宇宙の外', en: 'BEYOND THE OBSERVABLE', from: 27.5, line: '観測可能な宇宙が、画面の一画素より小さくなる。図書館はまだ続く。' },
   { n: 'Ⅵ', title: '数の深淵', en: 'THE ABYSS OF NUMBER', from: 120, line: 'もう長さを比べるものがない。残っているのは、桁の数だけ。' },
-  { n: 'Ⅶ', title: '全体', en: 'THE TOTALITY', from: 6000, line: '平らな空間には収まらない。中心はどの胞でもあり、縁には届かない。' },
+  { n: 'Ⅶ', title: '全体', en: 'THE TOTALITY', from: 6000, line: '見てきたすべてが、光の一粒になる。その全体もまた、もっと大きな全体の一粒。' },
 ];
 
 export function actAt(logW: number) {

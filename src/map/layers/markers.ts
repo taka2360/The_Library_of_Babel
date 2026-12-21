@@ -24,7 +24,7 @@ export class Markers {
     // 向きを示す矢じり
     const ag = new THREE.BufferGeometry();
     ag.setAttribute('position', new THREE.Float32BufferAttribute([0.9, 0, 0, -0.55, 0, 0.55, -0.25, 0, 0, 0.9, 0, 0, -0.25, 0, 0, -0.55, 0, -0.55], 3));
-    this.arrow = new THREE.Mesh(ag, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.35, 1.0), side: THREE.DoubleSide, depthTest: false, transparent: true }));
+    this.arrow = new THREE.Mesh(ag, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.55, 0.75), side: THREE.DoubleSide, depthTest: false, transparent: true }));
     const circle = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 96 }, (_, i) => new THREE.Vector3(Math.cos((i / 96) * Math.PI * 2), 0, Math.sin((i / 96) * Math.PI * 2))));
     this.pulse = new THREE.LineLoop(circle, new THREE.LineBasicMaterial({ color: AMBER, transparent: true, depthTest: false, blending: THREE.AdditiveBlending }));
     this.pulse2 = new THREE.LineLoop(circle, new THREE.LineBasicMaterial({ color: AMBER, transparent: true, depthTest: false, blending: THREE.AdditiveBlending }));
@@ -54,10 +54,12 @@ export class Markers {
     this.beacon.scale.set(1, 0.2, 1);
     this.beacon.visible = ok && cellPx < 40 && alpha > 0.01;
     (this.beacon.material as THREE.LineBasicMaterial).opacity = 0.9 * (1 - smooth(14, 40, cellPx)) * alpha;
-    const near = ok && cellPx > 3;
+    // 室が大きく見えるうちは、断面模型の中に立つ人影が現在地を示す
+    const na = 1 - smooth(70, 150, cellPx), near = ok && cellPx > 3 && na > 0.01;
+    (this.arrow.material as THREE.MeshBasicMaterial).opacity = na;
     this.arrow.visible = near; this.pulse.visible = near; this.pulse2.visible = near;
     if (near) {
-      const sz = 0.028;
+      const sz = 0.015;
       this.arrow.position.copy(pv);
       this.arrow.scale.setScalar(sz);
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
@@ -65,8 +67,8 @@ export class Markers {
       for (const [p, o] of [[this.pulse, 0], [this.pulse2, 1]] as [THREE.LineLoop, number][]) {
         const ph = ((time + o) % 2) / 2;
         p.position.copy(pv);
-        p.scale.setScalar(sz * (0.8 + ph * 2.2));
-        (p.material as THREE.LineBasicMaterial).opacity = 0.6 * (1 - ph) * (1 - ph);
+        p.scale.setScalar(sz * (1.2 + ph * 3.2));
+        (p.material as THREE.LineBasicMaterial).opacity = 0.6 * (1 - ph) * (1 - ph) * na;
       }
     }
     // 室が数画素より小さいとき: 一定の大きさの六角形

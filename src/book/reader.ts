@@ -50,19 +50,19 @@ export class Reader {
     this.el.setAttribute('aria-label', '本を読む');
     this.el.innerHTML = `
       <div class="meta"></div>
-      <div class="tome">
+      <div class="desk"><div class="tome">
         <div class="cover"></div><div class="edge l"></div><div class="edge r"></div>
         <div class="page verso">${PAGE}</div><div class="page recto">${PAGE}</div>
         <div class="leaf"><div class="page front">${PAGE}</div><div class="page back">${PAGE}</div></div>
         <div class="ribbon"></div>
-      </div>
+      </div></div>
       <div class="nav">
         <button class="btn" data-a="prev">前の頁</button>
         <input class="scrub" type="range" min="1" max="${BOOK_PAGES}" step="1" aria-label="頁を選ぶ">
         <span class="count"><input type="number" min="1" max="${BOOK_PAGES}" aria-label="頁の番号"> / ${BOOK_PAGES} 頁</span>
         <button class="btn" data-a="next">次の頁</button>
         <button class="btn" data-a="share">この頁の URL をコピー</button>
-        <button class="btn" data-a="close">本を戻す（E）</button>
+        <button class="btn" data-a="close">本を戻す<span class="key">（E）</span></button>
       </div>
       <div class="status" role="status"></div>`;
     document.body.appendChild(this.el);
@@ -75,6 +75,7 @@ export class Reader {
       else if (a === 'share') this.onShare?.().then((ok) => this.flash(ok ? 'この頁の URL をコピーしました' : 'コピーできませんでした'));
       else this.step(a === 'next' ? 1 : -1);
     }));
+    this.fingers(q('.tome'));
     this.input.addEventListener('change', () => this.go(parseInt(this.input.value, 10) || 1));
     this.scrub.addEventListener('input', () => this.go(Number(this.scrub.value)));
     for (const i of [this.input, this.scrub]) i.addEventListener('keydown', (e) => { if (e.code !== 'Escape') e.stopPropagation(); });
@@ -89,6 +90,32 @@ export class Reader {
     wide.addEventListener('change', () => { this.layout(); if (this.isOpen) { this.land(); this.spread(); } });
     this.layout();
     preparePaperIdly();
+  }
+
+  /** 指ではらうと頁をめくり、軽く叩くと字を拡大する（拡大中は、なぞって頁の中を動く） */
+  private fingers(tome: HTMLElement) {
+    let from: { x: number; y: number; t: number } | null = null;
+    this.el.addEventListener('touchstart', (e) => {
+      const p = e.touches[0];
+      from = e.touches.length === 1 && tome.contains(e.target as Node) ? { x: p.clientX, y: p.clientY, t: e.timeStamp } : null;
+    }, { passive: true });
+    this.el.addEventListener('touchend', (e) => {
+      if (!from) return;
+      const p = e.changedTouches[0], dx = p.clientX - from.x, dy = p.clientY - from.y, ms = e.timeStamp - from.t;
+      const zoomed = this.el.classList.contains('zoom');
+      if (Math.hypot(dx, dy) < 10 && ms < 300) this.zoom(!zoomed, p.clientX, p.clientY);
+      else if (!zoomed && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) this.step(dx < 0 ? 1 : -1);
+      from = null;
+    });
+  }
+  private zoom(on: boolean, x = 0, y = 0) {
+    const tome = this.el.querySelector('.tome') as HTMLElement, box = tome.parentElement!, a = tome.getBoundingClientRect();
+    const u = (x - a.left) / a.width, v = (y - a.top) / a.height;
+    this.el.classList.toggle('zoom', on);
+    if (!on) { box.scrollTo(0, 0); return; }
+    // 叩いた所が、指の下に残るように
+    const b = tome.getBoundingClientRect();
+    box.scrollBy(b.left + b.width * u - x, b.top + b.height * v - y);
   }
 
   private layout() { this.el.classList.toggle('single', !wide.matches); }
@@ -107,6 +134,7 @@ export class Reader {
     this.book = b;
     this.highlight = highlight;
     this.text = null;
+    this.zoom(false);
     this.el.classList.add('open');
     this.el.focus({ preventScroll: true });
     const { name, mark } = bookRoom(b);

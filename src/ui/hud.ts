@@ -16,12 +16,14 @@ export interface HudState extends PlanView {
   /** 足元の階（階段の途中では四捨五入） */ floor: number;
   /** 探した本や、はじめの六角形の方角 */ marks: Mark[];
   /** 灯り・霞・湿り（0..1） */ air: [number, number, number];
+  /** 落ちていて、階を次々に通り過ぎているか */ passing: boolean;
   /** この散策で通った室の数と、歩いた距離（m） */ rooms: number; metres: number;
 }
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const GAUGES = ['灯り', '霞', '湿り'];
-const KEYS: [string, string][] = [['E', '読む'], ['F', '探す'], ['M', '立体図'], ['Space', '歩き続ける'], ['H', '表示']];
+const KEYS: [string, string][] = [['E', '読む'], ['F', '探す'], ['M', '立体図'], ['Space', '跳ぶ'], ['R', '歩き続ける'], ['H', '表示']];
+const FINGERS: [string, string][] = [['左', '倒して歩く'], ['右', 'なぞって見回す'], ['本', '叩いて読む']];
 
 export class Hud {
   private el = $('hud');
@@ -47,8 +49,11 @@ export class Hud {
   constructor() {
     $('gauges').innerHTML = GAUGES.map((t) => `<div><span>${t}</span><i></i></div>`).join('');
     this.bars = [...$('gauges').querySelectorAll('i')];
-    this.keys.innerHTML = KEYS.map(([k, t]) => `<span><kbd>${k}</kbd>${t}</span>`).join('');
+    this.touch(false);
   }
+
+  /** 操作の案内を、指での操作に合わせる */
+  touch(on: boolean) { this.keys.innerHTML = (on ? FINGERS : KEYS).map(([k, t]) => `<span><kbd>${k}</kbd>${t}</span>`).join(''); }
 
   show(on: boolean) { this.el.classList.toggle('off', !on); }
 
@@ -63,7 +68,7 @@ export class Hud {
 
   /** 毎フレーム。変わっていないものは描き直さない */
   update(dt: number, s: HudState) {
-    this.place(s.q, s.r, s.floor);
+    if (!s.passing) this.place(s.q, s.r, s.floor);
     if (this.level === 'off') return;
     this.compass.draw(s.yaw, s.marks);
     if (this.level !== 'full') return;
@@ -116,7 +121,10 @@ export class Hud {
     this.zoneAt.set(g.id, now);
     clearTimeout(this.zoneTimer);
     this.zoneTimer = window.setTimeout(() => {
-      this.zone.innerHTML = `<p class="big">${[...g.en].map((ch, i) => (ch === ' ' ? ' ' : `<span style="--i:${i}">${ch}</span>`)).join('')}</p><p class="mark">${bearing(q, r, z) || 'The Library of Babel'}</p>`;
+      // 狭い画面で折り返すときは、語の切れ目で
+      let i = 0;
+      const words = g.en.split(' ').map((w) => `<span class="w">${[...w].map((ch) => `<span style="--i:${i++}">${ch}</span>`).join('')}</span>`).join(' ');
+      this.zone.innerHTML = `<p class="big">${words}</p><p class="mark">${bearing(q, r, z) || 'The Library of Babel'}</p>`;
       this.zone.classList.remove('on'); void this.zone.offsetWidth; this.zone.classList.add('on');
     }, first ? 900 : 200);
   }

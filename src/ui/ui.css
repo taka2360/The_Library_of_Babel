@@ -134,7 +134,8 @@ canvas#gl.free { cursor: none; }
 #zone p { margin: 0; white-space: nowrap; }
 #zone .big { font: 400 min(3.5rem, 5vw)/1.25 "Palatino Linotype", Palatino, "Book Antiqua", "Times New Roman", serif; letter-spacing: .16em; text-indent: .16em; text-transform: uppercase; color: #fff4dd; }
 #zone .big span { display: inline-block; }
-#zone.on .big span { animation: zone-ch 1.5s var(--out) both; animation-delay: calc(var(--i) * .045s + .3s); }
+#zone .big .w { white-space: nowrap; }
+#zone.on .big .w > span { animation: zone-ch 1.5s var(--out) both; animation-delay: calc(var(--i) * .045s + .3s); }
 #zone .mark { margin-top: .8rem; padding-top: .95rem; font: 1.125rem/1 "Palatino Linotype", Palatino, "Times New Roman", serif; letter-spacing: .2em; text-indent: .2em; white-space: pre; color: var(--glow);
   background: linear-gradient(90deg, transparent, var(--brass) 30%, var(--brass) 70%, transparent) 50% 0 / 100% 1px no-repeat; }
 #zone.on .mark { animation: zone-rule 1.8s var(--out) both .5s; }
@@ -237,6 +238,11 @@ canvas#gl.free { cursor: none; }
 #reader .meta .title { font-size: 1.75rem; line-height: 1.2; letter-spacing: .2em; color: #fff1d6; }
 #reader .tome { position: relative; display: flex; perspective: calc(var(--f) * 330); font-size: var(--f); animation: tome-in .8s var(--out); }
 @keyframes tome-in { from { opacity: 0; transform: translateY(5vh) rotateX(14deg) scale(.94); } }
+#reader .desk { display: flex; }
+/* 指で叩いて拡大したとき: 頁の中を、なぞって動く */
+#reader.zoom { --f: 14px !important; }
+#reader.zoom .desk { flex: 1; min-height: 0; width: 100%; overflow: auto; box-sizing: border-box; padding: 2rem 3rem 3rem; margin: .6rem 0; overscroll-behavior: contain; }
+#reader.zoom .tome { flex: none; margin: auto; }
 /* 表紙の革と、金の罫 */
 #reader .cover { position: absolute; inset: -1em -2.3em; border-radius: .5em; background: #2c1610 var(--leather); box-shadow: 0 3em 7em rgba(0, 0, 0, .85), 0 .6em 1.4em rgba(0, 0, 0, .7), inset 0 0 0 1px rgba(255, 200, 140, .12), inset 0 0 2.4em rgba(0, 0, 0, .7); }
 #reader .cover::after { content: ""; position: absolute; inset: .42em; border: 1px solid rgba(220, 172, 98, .55); border-radius: .3em; }
@@ -364,11 +370,85 @@ canvas#gl.free { cursor: none; }
 #map .zb { position: absolute; bottom: 34px; min-width: 0; width: 46px; height: 40px; padding: 0; font-size: 20px; font-weight: 300; animation: mp-ui 1s var(--out) both .6s; }
 #map .hint { position: absolute; top: 46px; right: 176px; font-size: 13px; letter-spacing: .08em; color: rgba(236, 229, 214, .72); text-shadow: 0 0 6px #000, 0 0 2px #000; pointer-events: none; }
 
-/* ── スマホ ── */
-#mobile { position: fixed; inset: 0; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 1.8rem; padding: 2rem; box-sizing: border-box; text-align: center;
-  background: radial-gradient(circle at 50% 38%, #1d140a, #050403 70%); }
-#mobile h1 { margin: 0; writing-mode: vertical-rl; font-weight: 300; font-size: min(7.4vh, 3.4rem); letter-spacing: .14em; color: #f6ecd8; }
-#mobile p { margin: 0; text-wrap: balance; font-size: .9375rem; line-height: 2; letter-spacing: .04em; color: var(--dim); }
+/* ── 指での操作 ── */
+#touch, .by-touch { display: none; }
+html.touch { font-size: 14px; }
+html.touch .by-touch { display: block; }
+html.touch :is(.by-keys, .key) { display: none; }
+canvas#gl { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+html.touch #touch { --t: env(safe-area-inset-top, 0px); --r: env(safe-area-inset-right, 0px); --b: env(safe-area-inset-bottom, 0px);
+  display: block; position: fixed; inset: 0; z-index: 3; pointer-events: none; transition: opacity .4s, visibility 0s; -webkit-user-select: none; user-select: none; }
+body:has(#title:not(.hidden)) #touch, body:has(#hud.off) #touch { opacity: 0; visibility: hidden; transition: opacity .3s, visibility 0s .3s; }
+#touch .ring { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity .25s; }
+#touch .ring.on { opacity: 1; }
+#touch .ring::before { content: ""; position: absolute; width: 104px; height: 104px; margin: -52px; border: 1px solid var(--line2); border-radius: 50%; background: radial-gradient(closest-side, rgba(8, 6, 4, .1), rgba(8, 6, 4, .5)); transition: border-color .2s, box-shadow .2s; box-sizing: border-box; }
+#touch .ring.run::before { border-color: var(--glow); box-shadow: 0 0 18px rgba(244, 213, 156, .35); }
+#touch .ring i { position: absolute; width: 40px; height: 46px; margin: -23px -20px; background: rgba(244, 213, 156, .72); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+#touch button { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: 52px; height: 60px; padding: 0; border: 0; background: none;
+  color: var(--ink); pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: color .2s, opacity .25s, transform .15s; }
+#touch button::before, #touch button::after { content: ""; position: absolute; z-index: -1; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+#touch button::before { inset: 0; background: rgba(214, 180, 122, .5); z-index: -2; }
+#touch button::after { inset: 1px; background: #100c08; }
+#touch button.lit { color: #1a1108; }
+#touch button.lit::before { background: var(--glow); }
+#touch button.lit::after { background: var(--brass); }
+#touch button:active { transform: scale(.93); }
+#touch svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#touch button span { font-size: 11px; line-height: 1.2; letter-spacing: .02em; white-space: nowrap; }
+#touch .top { position: absolute; top: calc(10px + var(--t)); right: calc(12px + var(--r)); display: flex; gap: 6px; }
+#touch .hand { position: absolute; right: calc(18px + var(--r)); bottom: calc(24px + var(--b)); width: 150px; height: 156px; }
+#touch .hand button { position: absolute; }
+#touch [data-a=jump] { right: 0; bottom: 0; width: 82px; height: 94px; }
+#touch [data-a=jump] svg { width: 28px; height: 28px; }
+#touch [data-a=jump].idle { opacity: .45; }
+#touch [data-a=auto] { left: 0; bottom: 0; }
+#touch [data-a=read] { right: 47px; bottom: 77px; width: 66px; height: 76px; opacity: 0; visibility: hidden; transform: scale(.8); }
+#touch [data-a=read].show { opacity: 1; visibility: visible; transform: none; }
+
+/* 指で操作するときの、館内の表示: 手の来ない上側へ寄せる */
+html.touch :is(#chart, #hint .act) { display: none; }
+html.touch #compass { top: calc(78px + env(safe-area-inset-top, 0px)); width: 92vw; max-width: 30rem; }
+html.touch #loc { left: calc(1rem + env(safe-area-inset-left, 0px)); top: calc(10px + env(safe-area-inset-top, 0px)); bottom: auto; gap: .8rem; align-items: center; max-width: calc(100vw - 210px); }
+html.touch #loc .sigil { width: 3.7rem; height: 3.7rem; }
+html.touch #loc :is(.zone, .of, .ax) { display: none; }
+html.touch #loc .en { font-size: 1.15rem; white-space: normal; }
+html.touch #hint { left: calc(50% + 34px); }
+html.touch #hint .spine { font-size: 1.15rem; }
+html.touch #hint { width: calc(50vw - 50px); }
+html.touch #hint .where { line-height: 1.6; }
+html.touch #hint::after { width: 9rem; }
+html.touch #zone { top: 30%; }
+html.touch #zone .big { white-space: normal; width: 86vw; font-size: min(2.4rem, 8vw); letter-spacing: .1em; }
+html.touch #zone::before { inset: -3rem 0; }
+html.touch #notice { bottom: calc(204px + env(safe-area-inset-bottom, 0px)); }
+html.touch #keys { display: flex; top: auto; bottom: calc(250px + env(safe-area-inset-bottom, 0px)); gap: 1.1rem; }
+
+/* 題 */
+html.touch #title .menu { left: calc(2.6rem + env(safe-area-inset-left, 0px)); }
+html.touch #title .menu button { min-height: 44px; }
+html.touch #title .foot { left: calc(1.6rem + env(safe-area-inset-left, 0px)); right: calc(1.6rem + env(safe-area-inset-right, 0px)); bottom: calc(1.2rem + env(safe-area-inset-bottom, 0px)); flex-wrap: wrap; gap: .2rem 1.4rem; }
+#title .pane .done { display: none; }
+html.touch #title .pane { overscroll-behavior: contain; }
+html.touch #title .pane .opt > div:not(.seg) { flex-wrap: wrap; column-gap: 1.1rem; row-gap: 0; }
+html.touch #title .pane .opt label:has([data-k=grain], [data-k=vignette], [data-k=chroma]) { white-space: nowrap; }
+html.touch #title .pane .opt > div:has([type=range]) { flex-wrap: nowrap; }
+html.touch #title .pane .done { display: block; position: sticky; bottom: .2rem; margin: 1.2rem 0 .2rem auto; min-height: 44px; }
+html.touch #title .pane dl > div { grid-template-columns: 7rem 1fr; padding: .5rem 0; }
+html.touch #search textarea { font-size: 16px; }
+
+/* 横に持ったとき */
+@media (max-height: 480px) {
+  html.touch #compass { top: calc(14px + env(safe-area-inset-top, 0px)); width: 40vw; }
+  html.touch #loc { max-width: 27vw; }
+  html.touch #loc .sigil { width: 3rem; height: 3rem; }
+  html.touch #notice { bottom: calc(58px + env(safe-area-inset-bottom, 0px)); }
+  html.touch #keys { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
+  html.touch #title .menu { bottom: 4.6rem; display: grid; grid-template-columns: auto auto; justify-items: start; column-gap: 2.6rem; }
+  html.touch #title .menu :is(.lead, .state) { grid-column: 1 / -1; }
+  html.touch #title .menu button::after { right: -1rem; }
+  html.touch #title .foot { bottom: calc(.6rem + env(safe-area-inset-bottom, 0px)); padding-top: .6rem; }
+  html.touch #title .pane { top: 0; transform: none; animation: none; right: 0; width: min(37rem, 62vw); height: 100%; max-height: none; padding: 1rem calc(1.4rem + env(safe-area-inset-right, 0px)) 1rem 1.4rem; background: rgba(6, 4, 2, .95); }
+}
 
 /* ── 狭い窓 ── */
 @media (max-width: 1500px) { #map .hint { top: 88px; right: 38px; } }
@@ -381,8 +461,11 @@ canvas#gl.free { cursor: none; }
 @media (max-width: 760px) {
   #reader .nav .btn { padding-inline: 1.1em; }
   #reader .nav .scrub { display: none; }
+  #reader .nav { flex-wrap: wrap; }
+  #reader.single { --f: min(calc((100vw - 1.6rem) / 58), calc((100vh - 15rem) / 61.6)); }
   #title .pane { left: 6.6vw; width: auto; background: rgba(6, 4, 2, .95); z-index: 2; }
   #title .pane .opt { grid-template-columns: 6.5rem 1fr; }
+  html.touch #title .pane:not([hidden]) { background: #080604; box-shadow: 0 0 0 100vmax rgba(6, 4, 2, .8); padding: 1rem 1.2rem; }
 }
 @media (max-width: 699px) {
   #map .zb { bottom: 80px; }

@@ -16,6 +16,7 @@ import { setObstacles } from './player/collision';
 import { Post, Quality } from './render/post';
 import { AutoQuality, gpuName, initialQuality } from './render/quality';
 import { Player } from './player/controls';
+import { onFloor } from './player/leap';
 import { createDust, moveDust } from './world/dust';
 import { pickBook, Hit } from './book/picking';
 import { Reader } from './book/reader';
@@ -25,6 +26,7 @@ import { placeLine } from './world/names';
 import { Signposts } from './render/plate';
 import { TitleUI } from './ui/title';
 import { Hud } from './ui/hud';
+import { TouchControls } from './ui/touch';
 import type { Mark } from './ui/compass';
 import { SearchUI, Found, axisLog, logHypot } from './ui/search';
 import { libraryReady } from './book/library';
@@ -32,8 +34,6 @@ import {
   loadSettings, saveSettings, loadPlace, savePlace, clearPlace, readUrl, placeUrl, bookUrl, copyText, Place, BookRef,
   readFind, findUrl, FindRef, loadWalked, saveWalked,
 } from './state/persist';
-
-const isMobile = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
 
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true });
@@ -47,7 +47,9 @@ const post = new Post(renderer, scene, camera, noise);
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); post.resize(); });
 
 const lamps = new LampField(SLOTS);
-const maps = paintMaterials(renderer, initialQuality(gpuName(renderer)) === 'low' ? 512 : 1024);
+/** スマホやタブレットでは、画質「低」から始める */
+const startQuality = matchMedia('(pointer: coarse)').matches ? 'low' : initialQuality(gpuName(renderer));
+const maps = paintMaterials(renderer, startQuality === 'low' ? 512 : 1024);
 const signposts = new Signposts();
 const materials = createLibraryMaterials(lamps, createPropTable(), noise, maps, signposts);
 const material = materials[0]; // uniform は 3 つの材質で共有
@@ -67,7 +69,7 @@ const perfEl = document.getElementById('perf') as HTMLElement;
 // ── 設定 ──
 const settings = loadSettings();
 const gpu = gpuName(renderer);
-const auto = new AutoQuality((q) => post.setQuality(q), initialQuality(gpu));
+const auto = new AutoQuality((q) => post.setQuality(q), startQuality);
 function applySettings() {
   player.settings.headBob = settings.headBob;
   player.settings.fov = settings.fov;
@@ -108,7 +110,9 @@ applySettings();
 
 // ── 位置 ──
 function currentPlace(): Place {
-  return { q: player.q, r: player.r, z: player.z, x: player.pos.x, zz: player.pos.z, yaw: player.yaw, pitch: player.pitch };
+  // 換気孔を落ちている途中なら、その階の手すりの外
+  const [x, zz] = player.leap.away ? onFloor(player.pos.x, player.pos.z) : [player.pos.x, player.pos.z];
+  return { q: player.q, r: player.r, z: player.leap.away ? player.floor : player.z, x, zz, yaw: player.yaw, pitch: player.pitch };
 }
 function setPlace(p: Place) {
   player.q = p.q; player.r = p.r; player.z = p.z;
@@ -116,6 +120,7 @@ function setPlace(p: Place) {
   player.pos.set(p.x, 0, p.zz);
   player.yaw = p.yaw; player.pitch = p.pitch;
   player.vel.set(0, 0);
+  player.leap.reset();
   player.auto.stop();
   eye.reset();
 }
@@ -163,18 +168,7 @@ showWalked();
 title.setPlace(fmtPlace(currentPlace()));
 
 // ── 短い知らせ ──
-player.auto.onChange = (on) => { if (on) hud.notice('歩き続けています', 2.6, 'Space'); else hud.quiet(); };
-
-// スマホ: 歩くことはできないが、マップだけは見られる
-if (isMobile) {
-  const mob = document.getElementById('mobile') as HTMLElement;
-  mob.style.display = 'flex';
-  document.getElementById('mobile-map')!.addEventListener('click', () => {
-    map.standalone = true;
-    map.open();
-    mob.style.display = 'none';
-  });
-}
+player.auto.onChange = (on) => { if (on) hud.notice('歩き続けています', 2.6, touch.on ? '' : 'R'); else hud.quiet(); };
 
 let streamer: LibraryStreamer | null = null;
 type Mode = 'walk' | 'reading' | 'map' | 'search';
@@ -230,15 +224,15 @@ function show(...what: [string, Record<string, unknown>?][]) {
 
 function setMode(m: Mode) {
   mode = m;
-  resuming = player.free = false;
+  resuming = byTouch = player.free = false;
   canvas.classList.remove('free');
   hud.show(m === 'walk');
-  if (m !== 'walk') { player.keys.clear(); player.auto.stop(); if (document.pointerLockElement) document.exitPointerLock(); }
+  if (m !== 'walk') { player.release(); touch.release(); player.auto.stop(); if (document.pointerLockElement) document.exitPointerLock(); }
   auto.reset();
 }
 
 function enter() {
-  if (!streamer || isMobile) return;
+  if (!streamer) return;
   audio.start();
   if (pendingFind) {
     // 共有された検索は、入ってすぐに計算して本を開く
@@ -266,11 +260,14 @@ function enter() {
 // 本や立体図を閉じた直後は、ブラウザがマウスの固定を断ることがある（Esc で閉じたときなど）。
 // そのあいだも題の画面には戻さず、そのまま歩けるようにして、次のクリックかキーで固定し直す。
 let resuming = false, resumedAt = -1, lockedAt = -1e9;
-const walkingNow = () => player.locked || (mode === 'walk' && resuming);
+/** 指で歩いている（マウスの固定はいらない） */
+let byTouch = false;
+const walkingNow = () => player.locked || (mode === 'walk' && (resuming || byTouch));
 function resume() {
   setMode('walk');
   title.show(false);
   resumedAt = performance.now();
+  if (touch.on) { byTouch = true; welcome(); return; }
   if (document.pointerLockElement === canvas) return;
   wait();
   player.lock();
@@ -282,9 +279,9 @@ function wait() {
   welcome();
 }
 function pause() {
-  resuming = player.free = false;
+  resuming = byTouch = player.free = false;
   canvas.classList.remove('free');
-  player.keys.clear();
+  player.release(); touch.release();
   hud.quiet(); showWalked(); title.setPlace(fmtPlace({ ...currentPlace(), z: player.floor }));
   title.show(true);
 }
@@ -307,11 +304,42 @@ function marks(): Mark[] {
   return out;
 }
 
+// ── 指での操作 ──
+const touch = new TouchControls(canvas, player, () => mode === 'walk' && byTouch);
+touch.onSwitch = (on) => {
+  hud.touch(on);
+  if (mode !== 'walk' || !walkingNow()) return;
+  // 歩いている途中で、マウスと指を持ち替えた
+  if (on) { resuming = player.free = false; byTouch = true; canvas.classList.remove('free'); if (document.pointerLockElement) document.exitPointerLock(); }
+  else { byTouch = false; wait(); }
+};
+hud.touch(touch.on);
+touch.onAct = (a) => {
+  if (mode !== 'walk' || !byTouch) return;
+  if (a === 'jump') player.leap.press(player);
+  else if (a === 'read') { if (hover) openBook(hover); }
+  else if (a === 'auto') { if (!player.leap.away) player.auto.toggle(player); }
+  else if (a === 'search') openSearch();
+  else if (a === 'map') openMap();
+  else pause();
+};
+touch.onTap = (x, y) => {
+  if (player.onStair || player.leap.away) return;
+  dir.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2, 0.5).unproject(camera).sub(camera.position).normalize();
+  const h = pickBook(camera.position, dir);
+  if (h) openBook(h);
+};
+document.addEventListener('visibilitychange', () => {
+  if (!touch.on) return;
+  if (document.hidden) { if (byTouch) pause(); audio.suspend(); } else audio.resume();
+});
+
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === canvas;
   // 本やマップを開いているあいだは、タイトルを出さない
   if (locked) { resuming = player.free = false; lockedAt = performance.now(); canvas.classList.remove('free'); }
   // 閉じるのに使った Esc で、固定がすぐ外れることがある。止めたのではないので、題は出さない
+  else if (mode === 'walk' && byTouch) return;
   else if (mode === 'walk' && (resuming || performance.now() - lockedAt < 1200) && document.hasFocus()) { wait(); return; }
   title.show(!locked && mode === 'walk');
   if (!locked) { hud.quiet(); showWalked(); title.setPlace(fmtPlace({ ...currentPlace(), z: player.floor })); }
@@ -326,6 +354,27 @@ player.onStep = (s, foot) => {
   lastStep = clock.elapsedTime;
   audio.presence.onOwnStep(ear(), s);
 };
+player.leap.onEvent = (e, v) => {
+  const f = cellState(player.q, player.r, player.z).floor, on = { stair: player.onStair, wet: player.onStair ? 0 : Math.min(1, f.damp), soft: player.onStair ? 0 : f.cover };
+  if (e === 'jump') audio.step(0.5, on);
+  else if (e === 'land') { audio.step(0.5 + 0.5 * v, on); if (v > 0.6) audio.thump(0.4); }
+  else if (e === 'vault' || e === 'grab') { audio.step(v, { stair: true }); audio.thump(0.35 * v); }
+  if (e === 'fall') fallen = 0;
+  if (e === 'grab' || e === 'fall') hud.quiet();
+  if (e === 'grab') railHints = 3; // もう知っている
+};
+/** 手すり際での案内を出した回数、手すり際にいるか、落ちはじめてからの秒数 */
+let railHints = 0, atRail = false, fallen = 0;
+function guide(dt: number) {
+  const a = player.leap.action(player), key = touch.on ? '' : 'Space';
+  if (a === 'vault' && !atRail && player.leap.lift === 0 && railHints < 3) { railHints++; hud.notice('手すりを越えて、飛び降りる', 3.2, key); }
+  else if (a === 'jump' && atRail && !player.auto.active) hud.quiet();
+  atRail = a === 'vault';
+  if (a !== 'grab') return;
+  const before = fallen;
+  fallen += dt;
+  if (before < 1.2 && fallen >= 1.2) hud.notice('手すりにつかまる', 1e5, key);
+}
 const ear = () => ({
   q: player.q, r: player.r, z: player.z, x: camera.position.x, y: camera.position.y, w: camera.position.z, yaw: player.yaw, pitch: player.pitch,
 });
@@ -409,7 +458,6 @@ function openMap() { title.show(false); setMode('map'); map.open(); audio.page()
 // 層が変わるたび、遠くで頁をめくる音
 map.onChapter = () => audio.page(1.2, 0);
 map.onClose = () => {
-  if (map.standalone) return;
   if (returnToSearch) { returnToSearch = false; setMode('search'); searchUI.open(); return; }
   resume();
 };
@@ -420,7 +468,9 @@ addEventListener('keydown', (e) => {
   if (mode !== 'walk' || !streamer || e.timeStamp <= resumedAt) return; // 閉じるのに押したキーを、もう一度受け取らない
   if (resuming) { if (e.code === 'Escape') { if (!e.repeat) pause(); return; } if (!e.repeat) player.lock(); }
   if (e.code === 'KeyE' && hover) openBook(hover);
-  if (e.code === 'Space') { e.preventDefault(); if (walkingNow() && !e.repeat) player.auto.toggle(player); }
+  if (byTouch && e.code === 'Escape') { if (!e.repeat) pause(); return; } // キーボードをつないだタブレット
+  if (e.code === 'Space') { e.preventDefault(); if (walkingNow() && !e.repeat) player.leap.press(player); }
+  if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey && !e.repeat && walkingNow() && !player.leap.away) player.auto.toggle(player);
   if (e.code === 'KeyM') openMap();
   if (e.code === 'KeyF') { e.preventDefault(); openSearch(); }
   if (e.code === 'KeyH' && walkingNow()) {
@@ -489,20 +539,20 @@ function frame() {
   if (map.isOpen) {
     map.player = { x: player.r * P + player.pos.x, z: player.q * D + player.pos.z, y: player.z * H + player.pos.y, q: player.q, r: player.r, floor: player.floor, yaw: player.yaw };
     map.update(dt);
-    if (map.standalone) return; // スマホではマップだけ
   }
   if (streamer) {
     if (mode === 'walk') {
-      if (walkingNow() || !player.auto.active) player.update(dt); // 一時停止中は漫歩も止める
-      if (walkingNow()) auto.sample(dt);
+      if (walkingNow() || !(player.auto.active || player.leap.away)) player.update(dt); // 一時停止中は、漫歩も落下も止める
+      if (walkingNow()) { auto.sample(dt); guide(dt); }
     }
     const walking = mode === 'walk';
     streamer.update(player.q, player.r, player.z);
     if (player.q !== cell.q || player.r !== cell.r || player.z !== cell.z) {
-      // 歩いて隣へ移ったときだけ数える（URL や「はじめの六角形へ戻る」での移動は数えない）
-      if (Math.abs(player.q - cell.q) + Math.abs(player.r - cell.r) + Math.abs(player.z - cell.z) === 1) { walked.rooms++; strolled++; }
+      // 歩いて隣へ移ったときだけ数える（URL や「はじめの六角形へ戻る」での移動と、落ちて通り過ぎた室は数えない）
+      if (!player.leap.away && Math.abs(player.q - cell.q) + Math.abs(player.r - cell.r) + Math.abs(player.z - cell.z) === 1) { walked.rooms++; strolled++; }
       cell = { q: player.q, r: player.r, z: player.z };
       drifts.rebase(cell.q, cell.r, cell.z);
+      (dust.material as THREE.ShaderMaterial).uniforms.uFloor.value = cell.z % 3; // 埃の箱（9 m）は 3 階ぶん
       material.uniforms.uBase.value.set(cell.r, cell.z, cell.q);
       signposts.rebase(cell.q, cell.r, cell.z);
     }
@@ -537,18 +587,20 @@ function frame() {
     du.uLevel.value = here * eye.value; du.uColor.value.copy(tint);
     moveDust(dust, dt, air);
     if (walkingNow()) hud.update(dt, {
-      q: player.q, r: player.r, z: player.z, floor: player.floor, x: player.pos.x, y: player.pos.y, zz: player.pos.z, yaw: player.yaw, stair: player.onStair,
+      q: player.q, r: player.r, z: player.z, floor: player.floor, x: player.pos.x, y: player.pos.y, zz: player.pos.z, yaw: player.yaw, stair: player.onStair, passing: player.leap.falling,
       marks: marks(), air: [here / 1.5, (air.haze + 1.6) / 3.6, air.damp], rooms: strolled, metres: player.travelled,
     });
     // 狭い場所では音がこもる
     const px = player.pos.x, pz = player.pos.z;
     const enclosed = player.onStair ? 0.6 : Math.abs(px) > A || Math.abs(pz) > HALL_HW + 0.5 ? 1 : 0;
     audio.setEnclosure(enclosed);
+    audio.setRush(walkingNow() ? player.leap.rush : 0);
     // 視線の先の本
     if (mode === 'walk') {
       camera.getWorldDirection(dir);
-      hover = player.onStair || !walkingNow() ? null : pickBook(camera.position, dir);
+      hover = player.onStair || player.leap.away || !walkingNow() ? null : pickBook(camera.position, dir);
       material.uniforms.uHoverId.value = hover ? hover.index : -1;
+      touch.update({ jump: player.leap.action(player), book: !!hover, auto: player.auto.active });
       if (hover) material.uniforms.uHoverOff.value.set(hover.dr * P, 0, hover.dq * D);
       hud.book(hover && { q: player.q + hover.dq, r: player.r + hover.dr, z: player.z, wall: hover.wall, shelf: hover.shelf, vol: hover.vol });
     }

@@ -28,17 +28,18 @@ export function createDust(count = BASE * MOST) {
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: {
       uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uBox: { value: BOX }, uMove: { value: new THREE.Vector3() },
-      uLamp: { value: L }, uColor: { value: new THREE.Color(1.0, 0.76, 0.5) }, uScale: { value: 1 },
+      uLamp: { value: L }, uColor: { value: new THREE.Color(1.0, 0.76, 0.5) }, uScale: { value: 1 }, uFloor: { value: 0 },
       uLevel: { value: 1 }, // いまの室の灯りの明るさ × 目の慣れ
     },
     vertexShader: /* glsl */ `
       attribute float aSeed;
-      uniform float uTime; uniform vec3 uCam, uMove; uniform float uBox; uniform vec3 uLamp[2]; uniform float uScale;
+      uniform float uTime; uniform vec3 uCam, uMove; uniform float uBox; uniform vec3 uLamp[2]; uniform float uScale, uFloor;
       varying float vB;
       void main() {
         // 速さは 1 倍か 2 倍（箱の大きさで割った余りだけを渡しているので、整数倍でないとつながらない）
         vec3 drift = vec3(sin(uTime * 0.05 + aSeed * 40.0) * 0.3, 0.0, cos(uTime * 0.04 + aSeed * 17.0) * 0.3) + uMove * (1.0 + floor(aSeed * 2.0));
         vec3 p = position * uBox + drift;
+        p.y -= mod(uFloor * ${H.toFixed(4)}, uBox); // 基準の階が変わっても、埃は図書館の中の同じ所にある
         p = mod(p - uCam + uBox * 0.5, uBox) - uBox * 0.5 + uCam;
         // セル局所へ（構造は周期的）
         vec3 l = vec3(mod(p.x + ${(P / 2).toFixed(4)}, ${P.toFixed(4)}) - ${(P / 2).toFixed(4)},

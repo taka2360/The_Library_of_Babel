@@ -10,6 +10,8 @@ export type Quality = 'low' | 'medium' | 'high' | 'ultra';
 
 export interface FxToggles { grain: boolean; vignette: boolean; chroma: boolean }
 
+const SMALL = matchMedia('(pointer: coarse)').matches;
+
 export class Post {
   composer: EffectComposer;
   private ao: any;
@@ -59,7 +61,10 @@ export class Post {
   setQuality(q: Quality) {
     this.quality = q;
     const dpr = Math.min(devicePixelRatio, 2);
-    const pr = q === 'low' ? 0.7 : q === 'medium' ? Math.min(dpr, 1) : q === 'high' ? Math.min(dpr, 1.5) : dpr;
+    // 小さく細かい画面（スマホ）では、画素の数で決める
+    const fit = (px: number) => Math.min(dpr, Math.sqrt(px / (innerWidth * innerHeight)));
+    const pr = SMALL ? fit({ low: 5e5, medium: 8e5, high: 1.4e6, ultra: 2.4e6 }[q])
+      : q === 'low' ? 0.7 : q === 'medium' ? Math.min(dpr, 1) : q === 'high' ? Math.min(dpr, 1.5) : dpr;
     this.renderer.setPixelRatio(pr);
     // 深度の前処理パスで重い陰影計算が 1 画素 1 回になったので、浮いた分で中画質にも AO を入れる
     this.ao.enabled = q !== 'low';

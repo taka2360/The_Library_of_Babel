@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { A, CEIL, P, D, H, HALL_HW, SHELF_WALLS } from './world/layout';
 import { buildCell, buildShaftCell, buildExtras } from './world/cell';
 import { createLibraryMaterials, createDepthPrepassMaterial, createNoiseTexture, FOG } from './render/libraryMaterial';
-import { bakeAO } from './render/bake';
+import { buildFineCell } from './world/cellFine';
+import { bakeLight } from './render/bake';
+import { paintMaterials } from './render/textures';
 import { LibraryStreamer, SLOTS } from './world/streaming';
 import { LampField } from './world/lamps';
 import { createPropTable } from './world/props';
@@ -41,7 +43,8 @@ const post = new Post(renderer, scene, camera, noise);
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); post.resize(); });
 
 const lamps = new LampField(SLOTS);
-const materials = createLibraryMaterials(lamps, createPropTable(), noise);
+const maps = paintMaterials(renderer, initialQuality(gpuName(renderer)) === 'low' ? 512 : 1024);
+const materials = createLibraryMaterials(lamps, createPropTable(), noise, maps);
 const material = materials[0]; // uniform は 3 つの材質で共有
 const eye = new Eye();
 const drifts = new DriftField();
@@ -189,6 +192,7 @@ let mode: Mode = 'walk' as Mode;
 
 async function init() {
   const t0 = performance.now();
+  const fine = buildFineCell();
   const full = buildCell(0);
   const low = buildCell(1);
   const shaft = buildShaftCell();
@@ -197,14 +201,17 @@ async function init() {
     new THREE.Vector3(-P, 0, 0), new THREE.Vector3(P, 0, 0), new THREE.Vector3(0, 0, -D), new THREE.Vector3(0, 0, D),
     new THREE.Vector3(0, H, 0), new THREE.Vector3(0, -H, 0),
   ];
-  await bakeAO(full, nb, { rays: 14, maxDist: 0.65, label: 'full' }, (f) => { ui.loading.textContent = `光を焼き付けています… ${Math.round(f * 85)}%`; });
-  await bakeAO(low, nb, { rays: 10, maxDist: 0.65, label: 'low' }, (f) => { ui.loading.textContent = `光を焼き付けています… ${85 + Math.round(f * 15)}%`; });
+  const say = (from: number, to: number) => (f: number) => { ui.loading.textContent = `光を焼き付けています… ${Math.round(from + (to - from) * f)}%`; };
+  await bakeLight(fine, nb, { rays: 20, maxDist: 0.65, label: 'fine', shadows: true }, say(0, 75));
+  await bakeLight(full, nb, { rays: 14, maxDist: 0.65, label: 'full', shadows: true }, say(75, 98));
+  await bakeLight(low, nb, { rays: 10, maxDist: 0.65, label: 'low', shadows: false }, say(98, 100));
   const tBake = performance.now() - t0 - tBuild;
-  console.info(`[babel] gpu="${gpu}" quality=${post.quality} verts full=${full.attributes.position.count} low=${low.attributes.position.count} shaft=${shaft.attributes.position.count} build=${tBuild.toFixed(0)}ms bake=${tBake.toFixed(0)}ms`);
-  streamer = new LibraryStreamer([full, low, shaft, buildExtras()], materials, createDepthPrepassMaterial(material.uniforms), lamps);
+  console.info(`[babel] gpu="${gpu}" quality=${post.quality} verts fine=${fine.attributes.position.count} full=${full.attributes.position.count} low=${low.attributes.position.count} shaft=${shaft.attributes.position.count} build=${tBuild.toFixed(0)}ms bake=${tBake.toFixed(0)}ms`);
+  streamer = new LibraryStreamer([full, low, shaft, buildExtras(), fine], materials, createDepthPrepassMaterial(material.uniforms), lamps);
   streamer.onObstacles = setObstacles;
   // シェーダーは、描き始める前にまとめて用意する（はじめて異変の室が見えた瞬間に止まらないように）
   ui.loading.textContent = '灯りをともしています…';
+  await maps.ready;
   await post.warmUp([...streamer.meshes, drifts.group, dust]);
   scene.add(drifts.group, dust);
   streamer.meshes.forEach((m) => scene.add(m));
@@ -456,6 +463,9 @@ function frame() {
     tint.lerp(lamps.tint(tintNow), 1 - Math.exp(-dt * 1.2));
     mu.uScatterCount.value = streamer.scatterLamps(camera.position, mu.uScatterPos.value, mu.uScatterCol.value);
     mu.uTime.value = t;
+    // 画質「低」では、至近用の形と細かな凹凸を省く
+    streamer.fine = post.quality !== 'low';
+    mu.uDetail.value = post.quality === 'low' ? 0 : 1;
     mu.uExposure.value = eye.update(dt, lamps, player.pos.x, player.pos.z, player.onStair);
     drifts.update(t, dt, lamps, eye.value, mu.uFogDensity.value);
     post.air.set(camera, gatherAir(), { time: t, exposure: eye.value, sat: air.sat });

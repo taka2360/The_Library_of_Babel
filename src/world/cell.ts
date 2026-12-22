@@ -6,17 +6,18 @@ import {
   LAMP_LOCAL_X, LAMP_INSET, LAMP_Y, mulberry32,
 } from './layout';
 import { Geo, M, PART_OF, variant, wallFrame, local, at, hexPoint, hexPoly, beam, sphereInto } from './geo';
+import { facing, hoop, loft, pebble, plan, slab, turned, wallZ, type P2 } from './form';
 
 // 1 セル = 室 (q,r,z) ＋ +X 側のホール ＋ そのホールから +Z へ延びる横通路。
 // セルを (r·P, z·H, q·D) に敷き詰めると図書館全体になる。
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-const HALL_X0 = A, HALL_X1 = A + 4.0;
+export const HALL_X0 = A, HALL_X1 = A + 4.0;
 /** 室の開口の袖壁・楣はホール側へ 0.3 張り出す。ホールの側壁はその先から始める（面が重ならないように） */
 const JAMB = 0.3;
-const WALL_X0 = HALL_X0 + JAMB, WALL_X1 = HALL_X1 - JAMB;
+export const WALL_X0 = HALL_X0 + JAMB, WALL_X1 = HALL_X1 - JAMB;
 /** 扉枠の幅と奥行き。奥行きは壁厚 (0.3) より少し深くして、両側の壁面から枠が 2cm 浮き出るように */
-const FRAME_W = 0.07, FRAME_D = 0.34;
+export const FRAME_W = 0.07, FRAME_D = 0.34;
 
 export interface BookRec {
   wall: number; shelf: number; vol: number;
@@ -51,9 +52,19 @@ function roomShell(g: Geo, lod: 0 | 1) {
     g.quad(v(a[0], -0.0, a[1]), v(b[0], -0.0, b[1]), v(b[0], 0.1, b[1]), v(a[0], 0.1, a[1]), v(-mx / l, 0, -mz / l), M.STONE);
   }
   railing(g, lod);
+  // 至近用の形（cellFine.ts）と輪郭を合わせる: 天井の肋と、天井際の蛇腹
+  for (let i = 0; i < 6; i++) {
+    const a = Math.PI / 6 + (i * Math.PI) / 3, r0 = SHAFT_A / Math.cos(Math.PI / 6) + 0.05, r1 = A / Math.cos(Math.PI / 6) - 0.05, r = (r0 + r1) / 2;
+    g.box(at(Math.cos(a) * r, CEIL - 0.025, Math.sin(a) * r).multiply(new THREE.Matrix4().makeRotationY(-a)), r1 - r0, 0.05, 0.15, M.CEILING, { skip: '+y', fine: lod === 0 ? 0.5 : 0 });
+  }
 }
 
 function railing(g: Geo, lod: 0 | 1 | 2) {
+  g.noShadow = true;
+  rails(g, lod);
+  g.noShadow = false;
+}
+function rails(g: Geo, lod: 0 | 1 | 2) {
   const rA = SHAFT_A + 0.05;
   const poly = hexPoly(rA);
   for (let i = 0; i < 6; i++) {
@@ -66,11 +77,14 @@ function railing(g: Geo, lod: 0 | 1 | 2) {
     const ex = (bx - ax) / Math.hypot(bx - ax, bz - az) * 0.028, ez = (bz - az) / Math.hypot(bx - ax, bz - az) * 0.028;
     beam(g, v(ax + ex, RAIL_H, az + ez), v(bx - ex, RAIL_H, bz - ez), 0.06, 0.035, M.BRASS);
     if (lod === 0) {
-      beam(g, v(ax + ex, 0.2, az + ez), v(bx - ex, 0.2, bz - ez), 0.025, 0.025, M.BRASS);
+      beam(g, v(ax + ex, 0.185, az + ez), v(bx - ex, 0.185, bz - ez), 0.021, 0.016, M.BRASS);
+      beam(g, v(ax + ex, 0.845, az + ez), v(bx - ex, 0.845, bz - ez), 0.016, 0.012, M.BRASS);
+      const yaw = Math.atan2(-(bz - az), bx - ax);
+      for (let k = 0; k < 8; k++) { const s = (k + 0.5) / 8; hoop(g, at(ax + (bx - ax) * s, 0.9085, az + (bz - az) * s).multiply(new THREE.Matrix4().makeRotationY(yaw)), 0.049, 0.0055, 10, 3, M.BRASS); }
       for (let k = 1; k < 8; k++) {
         const s = k / 8;
         const x = ax + (bx - ax) * s, z = az + (bz - az) * s;
-        g.cylinder(x, z, 0.1, RAIL_H, 0.011, 6, M.BRASS, false);
+        g.cylinder(x, z, 0.1, RAIL_H, 0.0095, 6, M.BRASS, false);
       }
     }
   }
@@ -99,7 +113,8 @@ function shelfWall(g: Geo, wi: number, phi: number, lod: 0 | 1, seed: number) {
     // 台輪は最下段の棚板の下まで（上面が棚板と同じ高さで重ならないように）。幅も側板より少し広く
     g.box(local(F, 0, (SHELF_BASE - 0.025) / 2, SHELF_DEPTH / 2 + 0.01), SHELF_INNER_W + up * 2 + 0.03, SHELF_BASE - 0.025, SHELF_DEPTH, M.WOOD);
     g.box(local(F, 0, topY + 0.05, SHELF_DEPTH / 2 + 0.02), SHELF_INNER_W + up * 2 + 0.08, 0.1, SHELF_DEPTH + 0.04, M.WOOD);
-    g.box(local(F, 0, CEIL - 0.03, 0.06), S - 0.1, 0.06, 0.12, M.WOOD); // 天井際の蛇腹
+    g.box(local(F, 0, CEIL - 0.035, 0.045), S - 0.1, 0.07, 0.09, M.WOOD); // 天井際の蛇腹
+    g.box(local(F, 0, CEIL - 0.115, 0.012), S - 0.06, 0.1, 0.024, M.WOOD);
     books(g, wi, F, seed);
   } else {
     // 遠景: 本の並びを描いた一枚板
@@ -142,9 +157,9 @@ function shelfWall(g: Geo, wi: number, phi: number, lod: 0 | 1, seed: number) {
   }
 }
 
-function books(g: Geo, wi: number, F: THREE.Matrix4, seed: number) {
-  const rnd = mulberry32(seed * 977 + wi * 131 + 7);
-  g.curVar = variant(PART_OF.SHELF_BOOK, wi); // 室によっては、棚から出たり引っ込んだりする
+/** 1 面の棚の本 160 冊の寸法と位置。idx = 室の中の通し番号、round = 背の丸み */
+export function bookLayout(wi: number, F: THREE.Matrix4, seed: number): { rec: BookRec; idx: number; wear: number; round: number }[] {
+  const rnd = mulberry32(seed * 977 + wi * 131 + 7), out = [];
   for (let k = 0; k < SHELF_LEVELS; k++) {
     const base = SHELF_BASE + k * SHELF_PITCH;
     // 厚みを決め、合計が棚幅に収まるよう正規化
@@ -171,15 +186,29 @@ function books(g: Geo, wi: number, F: THREE.Matrix4, seed: number) {
       } else {
         mtx = local(F, x + w / 2, base + hgt / 2, SHELF_DEPTH - 0.02 - dep / 2 - rec);
       }
-      g.box(mtx, w - 0.002, hgt, dep, M.BOOK, { book: (kind) => [idx / 640, wear, kind], spineUV: true, skip: '-z' });
-      if (seed === 0) BOOKS.push({ wall: wi, shelf: k, vol: i, frame: mtx, size: [w, hgt, dep] });
+      out.push({ rec: { wall: wi, shelf: k, vol: i, frame: mtx, size: [w, hgt, dep] as [number, number, number] }, idx, wear, round: 0.22 + 0.3 * ((idx * 0.618034) % 1) });
       x += w;
     }
+  }
+  return out;
+}
+
+function books(g: Geo, wi: number, F: THREE.Matrix4, seed: number) {
+  g.curVar = variant(PART_OF.SHELF_BOOK, wi); // 室によっては、棚から出たり引っ込んだりする
+  for (const { rec, idx, wear } of bookLayout(wi, F, seed)) {
+    const [w, hgt, dep] = rec.size, frac = Math.min(0.49, (w / hgt) * 2);
+    g.box(rec.frame, w - 0.002, hgt, dep, M.BOOK, { book: (kind) => [idx / 640, wear, kind === 1 ? 1 + frac : kind], spineUV: true, skip: '-z-y' });
+    if (seed === 0) BOOKS.push(rec);
   }
   g.curVar = 0;
 }
 
 function lamp(g: Geo, phi: number, lod: 0 | 1) {
+  g.noShadow = true;
+  lampShape(g, phi, lod);
+  g.noShadow = false;
+}
+function lampShape(g: Geo, phi: number, lod: 0 | 1) {
   const F = wallFrame(phi, A);
   const lx = LAMP_LOCAL_X;
   const fz = LAMP_INSET; // 果実の中心の張り出し
@@ -422,6 +451,19 @@ export function buildExtras(): THREE.BufferGeometry {
     g.quad(v(x0, 0, z0), v(x0, 0, z1), v(x0, h, z1), v(x0, h, z0), v(1, 0, 0), M.PLASTER);
     g.quad(v(x1, 0, z0), v(x1, 0, z1), v(x1, h, z1), v(x1, h, z0), v(-1, 0, 0), M.PLASTER);
     g.quad(v(x0, 0, z1), v(x1, 0, z1), v(x1, h, z1), v(x0, h, z1), v(0, 0, -side), M.PLASTER);
+    // 三方の壁をめぐる幅木・腰板・見切り・天井の蛇腹
+    const path: P2[] = [[x0, z0 + side * 0.13], [x0, z1], [x1, z1], [x1, z0 + side * 0.13]], sign: 1 | -1 = side > 0 ? 1 : -1;
+    const trim = (prof: P2[], m: number) => loft(g, plan(), path, prof, m, { open: true, sign, fine: 0.25 });
+    trim([[0.03, 0], [0.03, 0.1], [0.026, 0.112], [0.02, 0.118], [0.014, 0.125], [0.012, 0.13], [0.012, 0.86], [0.02, 0.868], [0.03, 0.876], [0.034, 0.89], [0.03, 0.9], [0, 0.902]], M.WOOD);
+    trim([[0, h - 0.075], [0.008, h - 0.07], [0.012, h - 0.05], [0.028, h - 0.03], [0.042, h - 0.018], [0.046, h]], M.WOOD);
+    // 奥の壁の、外套掛け
+    const F = wallZ(z1, -side), cx = (x0 + x1) / 2;
+    slab(g, F.clone().multiply(new THREE.Matrix4().makeTranslation(cx, 1.62, 0.011)), 0.86, 0.085, 0.022, 0.004, M.DARKWOOD);
+    for (let i = 0; i < 4; i++) {
+      const G = facing(F, cx + (i - 1.5) * 0.21, 1.62, 0.022);
+      turned(g, G, [[0.017, 0], [0.018, 0.004], [0.011, 0.008], [0.0075, 0.016], [0.0075, 0.045], [0.012, 0.052], [0.0165, 0.06], [0.0165, 0.068], [0.011, 0.075], [0, 0.077]], 14, M.BRASS);
+    }
+    pebble(g, F.clone().multiply(new THREE.Matrix4().makeTranslation(cx, 1.62, 0.022)), 0.005, 0.005, 0.002, M.BRASS, 10, 6);
     g.curVar = variant(side === 1 ? PART_OF.BED_LIGHT : PART_OF.WC_LIGHT);
     g.box(at((BED_DOOR.x0 + BED_DOOR.x1) / 2, 0.007, side * (HALL_HW + 0.05)), BED_DOOR.x1 - BED_DOOR.x0 - 0.03, 0.012, 0.008, M.GLOW);
   }

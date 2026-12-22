@@ -102,6 +102,8 @@ canvas#gl.free { cursor: none; }
 #loc .of { margin-top: .55rem; font-size: 1rem; line-height: 1.2; font-style: italic; letter-spacing: .06em; color: var(--ink); animation: loc-in 1s var(--out) both .2s; }
 #loc .of:empty { display: none; }
 #loc .en { font-size: 2rem; line-height: 1.2; letter-spacing: .04em; color: #fff4dd; animation: loc-in 1s var(--out) both .28s; }
+#loc .at { margin-top: .15rem; font-size: 1.125rem; line-height: 1.3; font-style: italic; letter-spacing: .06em; color: var(--glow); animation: loc-in 1s var(--out) both .36s; }
+#loc .at:empty { display: none; }
 #loc .ax { display: flex; margin-top: .75rem; padding-top: .7rem; animation: loc-in 1s var(--out) both .45s;
   background: linear-gradient(90deg, var(--brass), transparent) 0 0 / 100% 1px no-repeat; }
 #loc .ax div + div { margin-left: 1.1rem; padding-left: 1.1rem; border-left: 1px solid var(--line2); }
@@ -382,6 +384,8 @@ html:not(.touch) #hud:has(#loc .ax.long) #keys { bottom: auto; top: 7.6rem; } /*
 #warp .dest .cut { stroke-width: .026; }
 #warp .dest p { margin: .9rem 0 0; }
 #warp .dest .en { font-size: 1.625rem; line-height: 1.25; letter-spacing: .04em; color: #fff4dd; }
+#warp .dest .at { margin-top: .2rem; font-size: 1.125rem; font-style: italic; letter-spacing: .04em; color: var(--ink); }
+#warp .dest .at:empty { display: none; }
 #warp .dest .mark { margin-top: .4rem; font-size: 1.125rem; letter-spacing: .1em; white-space: pre-wrap; color: var(--glow); }
 #warp h3 { margin: 1.2rem 0 .5rem; font-weight: 400; font-size: .9375rem; letter-spacing: .2em; color: var(--brass); }
 #warp .draws button { display: flex; align-items: baseline; justify-content: space-between; gap: 1.2rem; width: 100%; min-height: 3rem; padding: .7rem .6rem; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font-size: 1.0625rem; letter-spacing: .12em; color: var(--ink); transition: color .2s, background .2s; }
@@ -455,6 +459,7 @@ html.touch #loc { left: calc(1rem + env(safe-area-inset-left, 0px)); top: calc(1
 html.touch #loc .sigil { width: 3.7rem; height: 3.7rem; }
 html.touch #loc :is(.zone, .of, .ax) { display: none; }
 html.touch #loc .en { font-size: 1.15rem; white-space: normal; }
+html.touch #loc .at { font-size: .875rem; white-space: normal; }
 html.touch #hint { left: calc(50% + 34px); }
 html.touch #hint .spine { font-size: 1.15rem; }
 html.touch #hint { width: calc(50vw - 50px); }

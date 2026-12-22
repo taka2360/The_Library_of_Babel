@@ -2,7 +2,7 @@ import { normalize, search, libraryReady, SearchResult } from '../book/library';
 import { shortCoord, PAGE_CHARS } from '../book/text';
 import { locate, way, type Far, type Room, type TrueRoom, type Way } from '../world/far';
 import { ALPHABET } from '../world/layout';
-import { roomName } from '../world/names';
+import { fullName, roomName } from '../world/names';
 import { lengthText, durationText, sci, WALK_SPEED, LOG_BOOKS } from '../map/scale';
 import { Emblem } from './emblem';
 import { roomPlan, shelfElevation } from './plan';
@@ -187,7 +187,7 @@ export class SearchUI {
     }).join('');
     q('.shelf').innerHTML = roomPlan(wall) + shelfElevation(wall, shelf, vol);
     q('.spot').textContent = `第 ${wall + 1} 壁　第 ${shelf + 1} 段　第 ${vol + 1} 巻　第 ${page} 頁${f.ref.mode === 'contains' ? `、${(res.pos % PAGE_CHARS) + 1} 字目から` : ''}`;
-    q('.name').textContent = roomName(room.q, room.r, room.z).en;
+    q('.name').textContent = fullName(roomName(room.q, room.r, room.z));
     this.distance(f);
     q('.verify').textContent =
       `${res.verified ? '求めた場所から本文を計算し直し、一字残らず一致することを確かめました' : '求めた場所の本文が一致しませんでした'}（${(res.ms / 1000).toFixed(1)} 秒）。`;

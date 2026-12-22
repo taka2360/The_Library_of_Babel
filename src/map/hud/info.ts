@@ -1,5 +1,5 @@
 import { D, P } from '../../world/layout';
-import { bearing, roomName } from '../../world/names';
+import { bearing, fullName, roomName } from '../../world/names';
 import { BOOKS_PER_ROOM, LOG_BOOKS, LOG_LIB_X, LOG_ROOMS, LOG_SIDE, UNIVERSE_LOG, WALK_SPEED, durationText, lengthText, ratioText, sci, supNum } from '../scale';
 import { ACTS, NEST, PAGE_CHARS } from '../acts';
 import { AMB, COOLC, FONT, GOLD, INK, hexPath, spaced, txt, txtW } from './draw';
@@ -97,7 +97,7 @@ function drawCorner(v: HudView, x: number) {
   spaced(c, `あなたの居る室　${bearing(v.player.q, v.player.r, v.player.floor)}`, x, by - 6, 2);
   c.font = `19px ${FONT}`; c.fillStyle = INK(0.96);
   c.font = `21px "Palatino Linotype", Palatino, "Times New Roman", serif`;
-  txt(c, roomName(v.player.q, v.player.r, v.player.floor).en, x, by + 20);
+  txt(c, fullName(roomName(v.player.q, v.player.r, v.player.floor)), x, by + 20);
   if (v.W >= 700) {
     c.font = `12px ${FONT}`; c.fillStyle = INK(0.66);
     txt(c, `全体　本 ${sci(LOG_BOOKS, 0).replace('1 × ', '')} 冊　·　室 ${sci(LOG_ROOMS, 0).replace('1 × ', '')}　·　一辺 ${sci(LOG_LIB_X, 0).replace('1 × ', '')} m`, x, by + 42);

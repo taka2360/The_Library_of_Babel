@@ -1,7 +1,7 @@
 import { type BookId, spineTitle } from '../book/text';
 import { SHELF_WALLS } from '../world/layout';
 import { hash01 } from '../util/random';
-import { bearing, hexPath, roman, roomName, sigil } from '../world/names';
+import { bearing, fullName, hexPath, roman, roomName, sigil, type RoomName } from '../world/names';
 
 // 見返しに貼る蔵書票。換気孔を真上から覗いた銅版画の底に、その本のある室の紋章を刻む。
 // 赤く刷った棚が、本の差してあった壁。巻末の見返しには FINIS の小札だけを貼る。
@@ -10,8 +10,9 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const f = (v: number) => v.toFixed(1);
 
 /** 室の名と請求記号 */
-export function bookRoom(b: BookId): { name: string; mark: string } {
-  return { name: roomName(b.q, b.r, b.z).en, mark: bearing(b.q, b.r, b.z, b.far) || 'O' };
+export function bookRoom(b: BookId): { room: RoomName; name: string; mark: string } {
+  const room = roomName(b.q, b.r, b.z);
+  return { room, name: fullName(room), mark: bearing(b.q, b.r, b.z, b.far) || 'O' };
 }
 export const bookSpot = (b: BookId) => `Wall ${roman(b.wall + 1)} · Shelf ${roman(b.shelf + 1)} · Volume ${roman(b.vol + 1)}`;
 
@@ -53,14 +54,14 @@ const line = (t: string, y: number, size: number, gap: number, cls = '', max = 3
 const rule = (y: number) => `<path d="M70 ${y}H182M218 ${y}H330" stroke-width=".9"/><path d="${hexPath(1)}" transform="translate(200 ${y}) scale(6)" stroke-width="1.1" vector-effect="non-scaling-stroke"/><path d="M190 ${y}H186M210 ${y}H214" stroke-width="2.4"/>`;
 
 export function bookplate(b: BookId): string {
-  const { name, mark } = bookRoom(b), m = name.match(/^(Hexagon of|The)\s+(.*)$/);
+  const { room, name, mark } = bookRoom(b), m = room.en.match(/^(Hexagon of|The)\s+(.*)$/);
   let corners = '';
   for (const x of [29, W - 29]) for (const y of [29, H - 29]) corners += `<path d="${hexPath(1)}" transform="translate(${x} ${y}) scale(8)" stroke-width="1.2" vector-effect="non-scaling-stroke"/><path d="${hexPath(1)}" transform="translate(${x} ${y}) scale(3)" fill="currentColor" stroke="none"/>`;
   return `<svg class="exlibris" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`Ex libris: ${name}, ${bookSpot(b)}`)}">
     <g fill="none" stroke="currentColor">${frame(14, 22, 2.6)}${frame(20, 22, 0.9)}${corners}${rule(368)}${rule(478)}</g>
     <g fill="currentColor" text-anchor="middle">
       ${line('EX LIBRIS', 68, 33, 0.24)}${line('THE LIBRARY OF BABEL', 92, 13, 0.32)}
-      ${line(m ? m[1] : '', 397, 16, 0.05, 'it')}${line(m ? m[2] : name, 426, 27, 0.03)}${line(mark, 456, 19, 0.08, 'red')}
+      ${line(m ? m[1] : '', 390, 14, 0.05, 'it')}${line(m ? m[2] : room.en, 415, 25, 0.03)}${line(room.at, 437, 17, 0.05, 'it')}${line(mark, 462, 17, 0.08, 'red')}
       ${line(bookSpot(b).toUpperCase(), 506, 13.5, 0.1)}${line('Omnia iam scripta sunt', 529, 14, 0.05, 'it')}
     </g><g transform="translate(200 229)">${engraving(b)}</g></svg>
     <svg class="finis" viewBox="-110 -100 220 200" aria-hidden="true"><g fill="none" stroke="currentColor"><path d="${hexPath(1)}" transform="scale(92)" stroke-width="2.4" vector-effect="non-scaling-stroke"/><path d="${hexPath(1)}" transform="scale(86)" stroke-width=".9" vector-effect="non-scaling-stroke"/><path d="M-46 14H46" stroke-width=".9"/></g>

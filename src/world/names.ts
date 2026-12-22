@@ -1,4 +1,5 @@
-import { hash01 } from '../util/random';
+import { mod } from '../util/math';
+import { hash01, hash32 } from '../util/random';
 import { cellState, regionAt } from './anomaly';
 import { THEMES } from './anomaly/theme';
 import { far, trueRoom, type Far } from './far';
@@ -36,19 +37,45 @@ const REGION_EN: Record<string, string> = {
   dawn: 'Before Dawn', gold: 'The Golden Stacks', jade: 'The Jade Stacks', grey: 'The Colourless', gale: 'The Path of Wind', stopped: 'The Still Air', rising: 'The Rising Dust', decay: 'The Decay', tidy: 'The Orderly Stacks',
 };
 
-export interface RoomName { ja: string; en: string }
+// ── 固有名 ── 「Thamur Oskandel」のような二語。形容と物の名（1,024 通り）だけでは同じ名の室が多すぎるので、これを添える。
+// 一語は 子音・母音・子音・母音・語尾 の五つを並べたもので、819,200 通り。子音と母音が交互なので、違う並びが同じ綴りになることはない。
+// 並びを変えると、すべての室の名が変わる。字は、この図書館の 22 字だけを使う（j q x z はない）
+const HEAD = 'b bl br d dr f fl gl gr h k kh kr l m n p ph pr r s sh sk st t th tr v vr w y sl'.split(' ');
+const MID = 'b br d dr f fr k kr l ll lb ld lk lm ln lr lt lv lth m mb mbr mn mp mr n nd ndr nn nk ns nt nth ng ngr p pr ph r rb rd rk rl rm rn rr rs rsh rt rth rv s sh sk sp st str t th thr tr v vr w'.split(' ');
+const TAIL = ['', 'n', 'r', 'l', 'm', 's', 'th', 'nd', 'rn', 'st', 'ld', 'sh', 'rd', 'ns', 'ls', 'v'], VOWEL = 'aeiou';
+const WORDS = HEAD.length * 5 * MID.length * 5 * TAIL.length;
+function word(n: number): string {
+  const take = (k: number) => { const i = n % k; n = Math.floor(n / k); return i; };
+  const s = HEAD[take(HEAD.length)] + VOWEL[take(5)] + MID[take(MID.length)] + VOWEL[take(5)] + TAIL[n];
+  return s[0].toUpperCase() + s.slice(1);
+}
+/** 一辺がこの室数の区画（東西 92 km・南北 73 km・上下 25 km）の中では、固有名は決して重ならない */
+const BLOCK = 8192;
+/** 区画の中での通し番号を、重なりを作らない混ぜ方（ファイステル構造）でかき混ぜて、二語にする。混ぜ方は区画ごとに変わる */
+function properName(q: number, r: number, z: number): string {
+  const at = [q, r, z].map((v) => v + BLOCK / 2), [bq, br, bz] = at.map((v) => Math.floor(v / BLOCK)), [x, y, w] = at.map((v) => mod(v, BLOCK));
+  const n = (x * BLOCK + y) * BLOCK + w; // < 2^39 < WORDS²
+  let a = Math.floor(n / WORDS), b = n % WORDS;
+  for (let k = 0; k < 6; k++) [a, b] = [b, (a + hash32(620 + k, bq, br, bz, b)) % WORDS];
+  return `${word(a)} ${word(b)}`;
+}
+
+/** at = 固有名。en は同じものがほかの室にもあるが、at と合わせれば、まず重ならない */
+export interface RoomName { ja: string; en: string; at: string }
+export const fullName = (n: RoomName) => (n.at ? `${n.en}, ${n.at}` : n.en);
 
 export function roomName(q: number, r: number, z: number): RoomName {
-  if (!q && !r && !z) return { ja: 'はじめの六角形', en: 'The First Hexagon' };
+  if (!q && !r && !z) return { ja: 'はじめの六角形', en: 'The First Hexagon', at: '' };
+  const at = properName(q, r, z);
   const theme = cellState(q, r, z).odd.find((o) => o.startsWith('theme.'));
-  if (theme) { const id = theme.slice(6), n = THEMES_JA(id); if (n && THEME_EN[id]) return { ja: n, en: THEME_EN[id] }; }
+  if (theme) { const id = theme.slice(6), n = THEMES_JA(id); if (n && THEME_EN[id]) return { ja: n, en: THEME_EN[id], at }; }
   const a = OF[Math.floor(hash01(q, r, z, 611) * OF.length)], b = THING[Math.floor(hash01(q, r, z, 612) * THING.length)];
-  return { ja: `${a[0]}${b[0]}の六角形`, en: `Hexagon of ${a[1]} ${b[1]}` };
+  return { ja: `${a[0]}${b[0]}の六角形`, en: `Hexagon of ${a[1]} ${b[1]}`, at };
 }
 const THEMES_JA = (id: string) => THEMES.find((t) => t.id === id)?.name;
 
 /** 区域の名。はじめの六角形のまわりには、まだ空気の違いがない */
-export function regionName(q: number, r: number, z: number): RoomName & { id: string } {
+export function regionName(q: number, r: number, z: number): { id: string; ja: string; en: string } {
   const g = regionAt(q, r, z);
   return g ? { id: g.id, ja: g.name, en: REGION_EN[g.id] ?? g.id } : { id: 'first', ja: 'はじまりの一帯', en: 'The Quiet Centre' };
 }
@@ -78,7 +105,7 @@ export function roman(v: number): string {
 }
 /** 請求記号を一行で書くとき。中心なら空 */
 export const bearing = (q: number, r: number, z: number, f: Far | null = far()) => axes(q, r, z, f).filter((a) => a.sign).map((a) => `${a.en[0]}·${a.num}`).join('  ');
-export const placeLine = (q: number, r: number, z: number, f: Far | null = far()) => [roomName(q, r, z).en, bearing(q, r, z, f)].filter(Boolean).join('　');
+export const placeLine = (q: number, r: number, z: number, f: Far | null = far()) => [fullName(roomName(q, r, z)), bearing(q, r, z, f)].filter(Boolean).join('　');
 
 // ── 紋章 ── 六角の枠の中に、六回対称で鏡映しの線を室ごとに選んで彫る
 const NODES: [number, number][] = [[0.2, 0], [0.2, 30], [0.42, 0], [0.42, 30], [0.64, 0], [0.64, 15], [0.64, 30], [0.8, 0], [0.86, 30]];

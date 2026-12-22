@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { partOf } from '../render/libraryMaterial';
+import { PARTS, partOf } from '../render/libraryMaterial';
 import { PROP_COLS, PROP_ROWS } from './geo';
 import { ITEMS, buildItem } from './anomaly/items';
 import type { Prop } from './anomaly/placer';
@@ -22,7 +22,7 @@ const REACH = [14, 36, 90];
 /** 三角形を材質の組ごとに分けた索引 */
 export function splitParts(g: THREE.BufferGeometry): THREE.BufferAttribute[] {
   const mat = g.attributes.aMat, src = g.index, n = src ? src.count : g.attributes.position.count;
-  const parts: number[][] = [[], [], []];
+  const parts: number[][] = Array.from({ length: PARTS }, () => []);
   for (let i = 0; i < n; i += 3) {
     const a = src ? src.getX(i) : i, b = src ? src.getX(i + 1) : i + 1, c = src ? src.getX(i + 2) : i + 2;
     parts[partOf(Math.round(mat.getX(a)))].push(a, b, c);
@@ -65,7 +65,7 @@ export class PropField {
       m.renderOrder = order; m.frustumCulled = false; m.matrixAutoUpdate = false; m.visible = false;
       this.group.add(m); n.meshes.push(m);
     };
-    add(null, this.depth, -1);
+    add(n.shape.index, this.depth, -1);
     n.parts.forEach((index, part) => { if (index.count) add(index, this.materials[part], 0); });
   }
 

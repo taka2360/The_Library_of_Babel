@@ -50,7 +50,11 @@ void main() {
   } else {
     if (k == 0) q.y *= 1.42;
     if (k == 5) q *= vec2(0.36, 1.5);
-    vec3 p = vec3(q, k == 0 ? 0.03 * sin(uv.y * 3.1 + s) * (uv.y - 0.5) : 0.0);
+    // 紙は風をはらんで反り、花びらは椀のように、羽根は弓なりに
+    float cx = uv.x - 0.5, cy = uv.y - 0.5;
+    float bend = k == 0 ? size * (0.55 * cy * cy * sin(aSeed.w * 30.0 + s * 0.5) + 0.30 * cx * cy * sin(s * 0.7 + aSeed.z * 9.0) + 0.05 * sin(uv.y * 6.0 + s))
+      : k == 8 ? size * (0.9 * cx * cx + 0.7 * cy * cy + 0.25 * cy * sin(aSeed.w * 20.0)) : k == 5 ? size * (0.8 * cy * cy + 0.5 * abs(cx) * 0.36) : 0.0;
+    vec3 p = vec3(q, bend);
     mat3 m = k == 4 ? ry(aSeed.w * 6.283 + t * 0.35 * uMove.w * (aSeed.y - 0.5) * 2.0) * rz(0.35 * sin(s * 0.6))
       : ry(aSeed.w * 6.283 + t * 0.35 * uMove.w) * rx(1.5708 + 0.55 * min(uMove.w, 1.0) * sin(s) + (k == 0 ? 0.0 : aSeed.z * 2.0)) * rz(0.4 * cos(s * 0.7));
     w = c + m * p; n = m * n;
@@ -73,18 +77,34 @@ void main() {
   int k = int(uShape.x + 0.5);
   vec2 c = vUv * 2.0 - 1.0; vec3 col = vCol;
   if (k == 0) {
-    float ink = step(0.35, fract(vUv.y * 40.0)) * step(0.1, vUv.x) * step(vUv.x, 0.9) * step(0.08, vUv.y) * step(vUv.y, 0.92);
-    col *= 1.0 - 0.18 * ink;
+    // 四隅の一つは破れ、縁は波打って焼けている。字の行は、近くでは語の切れ目まで見える
+    float rag = 0.012 * sin(vUv.y * 31.0 + vPick) + 0.008 * sin(vUv.x * 47.0 + vPick * 2.0);
+    vec2 e = 1.0 - abs(c); if (min(e.x, e.y) < 0.012 + rag || e.x + e.y * 1.2 < 0.10 + rag * 2.0) discard;
+    float row = vUv.y * 34.0, fade = smoothstep(0.9, 0.35, fwidth(row));
+    float word = step(0.24, fract(sin(floor(vUv.x * 46.0) * 12.9898 + floor(row) * 78.233 + vPick) * 43758.5453));
+    float inside = smoothstep(0.10, 0.12, vUv.x) * smoothstep(0.90, 0.88, vUv.x) * smoothstep(0.08, 0.09, vUv.y) * smoothstep(0.92, 0.91, vUv.y);
+    float ink = mix(0.32, smoothstep(0.30, 0.38, fract(row)) * smoothstep(0.86, 0.78, fract(row)) * word * (0.55 + 0.45 * step(0.35, fract(vUv.x * 92.0))), fade);
+    col *= 1.0 - 0.55 * ink * inside;
+    col *= mix(vec3(0.72, 0.58, 0.42), vec3(1.0), smoothstep(0.0, 0.22, min(e.x, e.y)));
+    col *= gl_FrontFacing ? 1.0 : 0.86;
   } else if (k == 4) {
     vec2 g = vec2(mod(vPick, 6.0), floor(vPick / 6.0));
     if (texture2D(uLetters, (g + vec2(vUv.x, 1.0 - vUv.y)) / vec2(6.0, 4.0)).a < 0.42) discard;
   } else if (k == 5) {
-    float w = 0.9 * sqrt(max(0.0, 1.0 - c.y * c.y)) * (c.y > 0.0 ? 1.0 : 0.75);
-    if (abs(c.x) > w || (c.y < -0.55 && abs(c.x) > 0.09)) discard;
-    col *= 0.75 + 0.25 * step(0.06, abs(c.x)) * (0.6 + 0.4 * sin(c.y * 40.0 + abs(c.x) * 12.0));
+    // 羽枝は軸から斜め上へ流れ、ところどころ割れる。根もとは綿毛
+    float ax = abs(c.x), flow = c.y - ax * 0.42, side = c.x > 0.0 ? 1.0 : 0.72;
+    float w = 0.92 * side * pow(max(0.0, 1.0 - c.y * c.y), 0.42) * smoothstep(-0.74, -0.30, c.y);
+    float slit = step(0.86, fract(sin(floor(flow * 16.0) * 91.7 + vPick * 3.1 + side) * 437.5)) * smoothstep(0.35, 0.8, ax / max(w, 0.01)) * step(0.45, fract(flow * 16.0));
+    float down = smoothstep(-0.15, -0.6, c.y);
+    if (ax > 0.055 * (1.3 - c.y) && (ax > w * (1.0 - down * 0.45 * fract(sin(floor(flow * 60.0)) * 517.3)) || slit > 0.5)) discard;
+    float barb = 0.5 + 0.5 * sin(flow * 150.0), near = smoothstep(1.4, 0.4, fwidth(flow * 150.0));
+    col *= mix(0.86, 0.72 + 0.28 * barb, near) * (0.82 + 0.18 * smoothstep(0.0, 0.5, ax)) * (1.0 + 0.35 * smoothstep(0.075, 0.02, ax));
   } else if (k == 8) {
-    if (length(c * vec2(1.25, 1.0) + vec2(0.0, 0.1 * c.x * c.x)) > 0.95) discard;
-    col *= 0.7 + 0.3 * vUv.y;
+    // 先に切れこみのある花びら。付け根は細く色濃く、脈が扇に広がる
+    float r = length(vec2(c.x * (1.18 + 0.55 * smoothstep(0.2, -1.0, c.y)), c.y)), notch = 0.20 * smoothstep(0.22, 0.0, abs(c.x)) * step(0.0, c.y);
+    if (r > 0.95 - notch) discard;
+    float fan = atan(c.x, c.y + 1.25), vein = smoothstep(0.75, 1.0, cos(fan * 34.0)) * smoothstep(1.2, 0.3, fwidth(fan * 34.0));
+    col *= mix(vec3(0.62, 0.42, 0.46), vec3(1.0), smoothstep(-0.95, 0.1, c.y)) * (1.0 - 0.16 * vein) * (0.92 + 0.14 * r);
   } else {
     float r = length(c); if (r > 1.0) discard;
     if (k == 3 || k == 6) col *= 0.4 + 1.6 * (1.0 - r) * (1.0 - r);
@@ -100,7 +120,7 @@ export class DriftField {
   private from = { q: 0, r: 0 };
 
   constructor() {
-    const g = new THREE.PlaneGeometry(1, 1, 1, 4), seeds = new Float32Array(MAX * 4), tex = letters();
+    const g = new THREE.PlaneGeometry(1, 1, 4, 6), seeds = new Float32Array(MAX * 4), tex = letters();
     for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
     g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 4));
     for (let i = 0; i < FIELDS; i++) {

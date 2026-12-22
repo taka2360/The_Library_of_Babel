@@ -32,6 +32,10 @@ WASD 移動 · Space 歩き続ける（漫歩） · Shift 早歩き · マウス
 Vite + TypeScript + three.js。外部の画像・音声ファイルは使わず、ジオメトリ・質感・音はすべて手続き生成。
 
 - `src/world/anomaly/` — 室ごとの光・空気・異変を座標から決める（下記）
+- `src/world/form.ts` — 造形の道具。面取りした箱・繰形・轆轤挽き・管・框組みの扉など。建物も小物もこれで作る
+- `src/world/cell.ts` / `cellFine.ts` — 1 室ぶんの建物。近・中・遠の形と、いま居る室と隣だけに使う至近用の形（画質「低」では使わない）。輪郭を変えるときは両方を直す
+- `src/render/textures.ts` — 木・革・漆喰・石・金属・布・大理石の質感と、背表紙の箔押しの型を、起動時に GPU で描く
+- `src/render/bake.ts` / `bake.worker.ts` — 隅の陰と灯りの影を、起動時に並列で焼く。結果はブラウザに保存され、形を変えると自動で焼き直される
 - `src/world/lamps.ts` — 各室の灯りの動き。変化の速さはここで抑えているので、どんな動きを書いても速い明滅にはならない
 - `src/world/props.ts` / `drift.ts`、`src/render/airEffect.ts` — 小物、降るもの・漂うもの、霧や煙の描画
 - `src/audio/presence.ts` / `music.ts` — 足音などの気配と、遠い音楽。間隔は先頭の定数

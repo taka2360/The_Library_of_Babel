@@ -1,16 +1,19 @@
 import * as THREE from 'three';
 import { P, D, H } from './layout';
-import { MAX_SCATTER } from '../render/libraryMaterial';
+import { MAX_SCATTER, PARTS } from '../render/libraryMaterial';
 import { cellState, cellObstacles, propsOf, revisit, REVISIT_SEC, CellState } from './anomaly';
 import { FULL, type LampField } from './lamps';
 import { PropField, PropRoom, splitParts } from './props';
 
 // プレイヤーの基準セルのまわりに、3 段階の詳細度のセルをインスタンス描画で並べる。
+//   至近: 繰形や面取りまで作り込んだ形（cellFine.ts）。画質「低」では使わない
 //   0: 近景（本 1 冊ずつ）  1: 中景（本棚は一枚板）  2: 換気孔越しの遠景（縁と手すりだけ）
 
-interface Slot { dr: number; dq: number; dz: number; lod: 0 | 1 | 2 }
+interface Slot { dr: number; dq: number; dz: number; lod: 0 | 1 | 2; /** 至近（いる室と、すぐ隣）。0 をさらに作り込んだ形で描く */ hero?: boolean }
 
 const SHAFT_FAR = 48;
+/** 形状の種類の数 */
+const LAYERS = 5;
 
 function layoutSlots(): Slot[] {
   const map = new Map<string, Slot>();
@@ -35,6 +38,7 @@ function layoutSlots(): Slot[] {
   for (let dr = -1; dr <= 1; dr++) for (let dq = -1; dq <= 1; dq++) put(dr, dq, 0, 0);
   for (let dr = -1; dr <= 1; dr++) { put(dr, 0, 1, 0); put(dr, 0, -1, 0); }
   for (const dz of [-3, -2, 2, 3]) put(0, 0, dz, 0);
+  for (const [dr, dq, dz] of [[0, 0, 0], [-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]]) map.get(`${dr},${dq},${dz}`)!.hero = true;
   return [...map.values()];
 }
 
@@ -68,15 +72,19 @@ export class LibraryStreamer {
   private visible = new Uint8Array(this.slots.length);
   private dirty = true;
 
-  /** geos = 詳細度 0-2 の形状と、扉の奥（扉に異変のある室だけに描く）。materials は createLibraryMaterials の並び */
+  /** 至近の形を使うか */
+  set fine(on: boolean) { if (on !== this.hero) { this.hero = on; this.dirty = true; } }
+  private hero = true;
+
+  /** geos = 詳細度 0-2 の形状と、扉の奥（扉に異変のある室だけに描く）と、至近の形。materials は createLibraryMaterials の並び */
   constructor(geos: THREE.BufferGeometry[], materials: THREE.ShaderMaterial[], depthMaterial: THREE.ShaderMaterial, readonly lamps: LampField) {
     this.props = new PropField(materials, depthMaterial, materials[0].uniforms.uProps.value);
-    // 並び: 0-2 = 異変のある室、3 = 扉の奥、4-6 = 異変のない室（軽いほうのシェーダーで描く）
-    [...geos, ...geos.slice(0, 3)].forEach((g, layer) => {
+    // 並び: 0-2 = 異変のある室、3 = 扉の奥、4 = 至近、5-9 = 同じ並びの、異変のない室（軽いほうのシェーダーで描く。8 は使わない）
+    [...geos, ...geos].forEach((g, layer) => {
       const ig = new THREE.InstancedBufferGeometry();
       ig.index = g.index;
       for (const name in g.attributes) ig.setAttribute(name, g.attributes[name]);
-      const max = this.slots.filter((s) => (layer === 3 ? s.lod < 2 : s.lod === layer % 4)).length + 4;
+      const max = this.slots.filter((s) => (layer % LAYERS === 3 ? s.lod < 2 : layer % LAYERS === 4 ? s.hero : s.lod === layer % LAYERS)).length + 4;
       const make = (name: string, n: number) => {
         const a = new THREE.InstancedBufferAttribute(new Float32Array(max * n), n);
         a.setUsage(THREE.DynamicDrawUsage);
@@ -94,7 +102,7 @@ export class LibraryStreamer {
       };
       // 同じ形状を 2 回描く: 先に全体の深度だけ（renderOrder -1）、次に色を材質の組ごとに LEQUAL で。
       // 1 つのメッシュに材質の配列を渡すと、n8ao が透明物とみなして全体をもう一度描いてしまう
-      const all = [ig], meshes: THREE.Mesh[] = [], parts = this.geos[layer - 4]?.parts ?? splitParts(g);
+      const all = [ig], meshes: THREE.Mesh[] = [], parts = this.geos[layer - LAYERS]?.parts ?? splitParts(g);
       add(ig, depthMaterial, -1);
       parts.forEach((index, part) => {
         if (!index.count) return;
@@ -102,7 +110,7 @@ export class LibraryStreamer {
         pg.index = index;
         for (const name in ig.attributes) pg.setAttribute(name, ig.attributes[name]);
         pg.instanceCount = 0;
-        add(pg, materials[layer > 3 ? part + 3 : part], 0);
+        add(pg, materials[layer >= LAYERS ? part + PARTS : part], 0);
         all.push(pg);
       });
       this.geos.push({ all, meshes, parts });
@@ -168,7 +176,8 @@ export class LibraryStreamer {
         a.cell.setXYZW(n, s.dr * P, s.dz * H, s.dq * D, st.seed);
         a.state.setXYZW(n, index, st.doors + st.missing * 16, flags, 0);
       };
-      put(flags & FULL ? s.lod : 4 + s.lod);
+      const level = s.hero && this.hero ? 4 : s.lod;
+      put(flags & FULL ? level : LAYERS + level);
       if (s.lod < 2 && st.doors) put(3);
       if (st.props.length) rooms.push({ x: s.dr * P, y: s.dz * H, z: s.dq * D, seed: st.seed, index, flags, props: propsOf(st) });
     });

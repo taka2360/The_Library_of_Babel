@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import { MeshBVH } from 'three-mesh-bvh';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { lampPositions } from '../world/layout';
+import { M } from '../world/geo';
+import type { BakeSetup } from './bake.worker';
 
-// 全室が同一構造なので、1 セル分の AO を起動時に一度だけ焼けば全室で使い回せる。
-// 隣接セルのコピーも置いてレイを飛ばす（開口部・吹き抜け・縁の陰影のため）。
+// 全室が同一構造なので、1 セル分の光を起動時に一度だけ焼けば全室で使い回せる。
+// 焼くのは、まわりの隠れ具合（AO）と、室の 2 つのランプがどれだけ見えているか（柔らかい影）。
+// 隣接セルのコピーも置いてレイを飛ばす（開口部・吹き抜け・縁の陰影のため）。手分けして計算し、結果はブラウザに取っておく。
 
-const BAKE_VERSION = 'ao-v5'; // v5: ホールの銘板に文字の面を足した形状
+const BAKE_VERSION = 'light-v1';
 
 function idb(): Promise<IDBDatabase | null> {
   return new Promise((res) => {
@@ -17,78 +19,71 @@ function idb(): Promise<IDBDatabase | null> {
     } catch { res(null); }
   });
 }
-async function cacheGet(key: string): Promise<Float32Array | null> {
+async function cacheGet(key: string): Promise<Uint8Array | null> {
   const db = await idb();
   if (!db) return null;
   return new Promise((res) => {
     const t = db.transaction('ao', 'readonly').objectStore('ao').get(key);
-    t.onsuccess = () => res(t.result instanceof Float32Array ? t.result : null);
+    t.onsuccess = () => res(t.result instanceof Uint8Array ? t.result : null);
     t.onerror = () => res(null);
   });
 }
-async function cachePut(key: string, data: Float32Array) {
+/** 新しい結果をしまう。形の変わる前の古い結果は、場所をとるだけなので捨てる */
+async function cachePut(key: string, label: string, data: Uint8Array) {
   const db = await idb();
   if (!db) return;
-  db.transaction('ao', 'readwrite').objectStore('ao').put(data, key);
+  const s = db.transaction('ao', 'readwrite').objectStore('ao');
+  s.getAllKeys().onsuccess = (e) => {
+    for (const k of (e.target as IDBRequest<IDBValidKey[]>).result) if (typeof k === 'string' && (k.startsWith('ao-v') || k.startsWith(`${BAKE_VERSION}-${label}-`))) s.delete(k);
+    s.put(data, key);
+  };
 }
 
-export async function bakeAO(
-  geo: THREE.BufferGeometry,
-  offsets: THREE.Vector3[],
-  opts: { rays: number; maxDist: number; label: string },
-  onProgress?: (f: number) => void,
-): Promise<void> {
-  const n = geo.attributes.position.count;
-  const key = `${BAKE_VERSION}-${opts.label}-${n}-${opts.rays}`;
-  const cached = await cacheGet(key);
-  if (cached && cached.length === n) {
-    geo.setAttribute('aAO', new THREE.BufferAttribute(cached, 1));
-    onProgress?.(1);
-    return;
-  }
-  // 文脈ジオメトリ（位置だけ）
-  const base = new THREE.BufferGeometry();
-  base.setAttribute('position', geo.attributes.position.clone());
-  const parts = [base, ...offsets.map((o) => base.clone().translate(o.x, o.y, o.z))];
-  const ctx = mergeGeometries(parts)!;
-  const bvh = new MeshBVH(ctx);
+/** 形そのものから決まる印。形が少しでも変われば焼き直す */
+function fingerprint(a: ArrayLike<number>[]) {
+  let h = 0x811c9dc5;
+  for (const x of a) for (let i = 0; i < x.length; i++) h = Math.imul(h ^ Math.round(x[i] * 8192), 0x01000193);
+  return (h >>> 0).toString(36);
+}
 
-  // 余弦重み付きの半球方向（層別化）
-  const dirs: THREE.Vector3[] = [];
-  const N = opts.rays;
-  for (let i = 0; i < N; i++) {
-    const u = (i + 0.5) / N, ph = i * 2.399963;
-    const r = Math.sqrt(u);
-    dirs.push(new THREE.Vector3(Math.cos(ph) * r, Math.sin(ph) * r, Math.sqrt(1 - u)));
+export interface BakeOptions { rays: number; maxDist: number; label: string; /** ランプの影も焼くか（粗い形では、影が大きくにじむので焼かない） */ shadows: boolean }
+
+export async function bakeLight(geo: THREE.BufferGeometry, offsets: THREE.Vector3[], opts: BakeOptions, onProgress?: (f: number) => void): Promise<void> {
+  const pos = geo.attributes.position.array as Float32Array, nor = geo.attributes.normal.array as Float32Array, n = pos.length / 3;
+  const put = (a: Uint8Array) => geo.setAttribute('aAO', new THREE.BufferAttribute(a, 4, true));
+  const key = `${BAKE_VERSION}-${opts.label}-${n}-${opts.rays}-${fingerprint([pos, nor])}`;
+  const cached = await cacheGet(key);
+  if (cached && cached.length === n * 4) { put(cached); onProgress?.(1); return; }
+
+  const index = geo.index!.array, mat = geo.attributes.aMat.array, quiet = geo.userData.quiet as Uint8Array;
+  const own: number[] = [], ctx: number[] = [], R = opts.maxDist;
+  geo.computeBoundingBox();
+  const box = geo.boundingBox!.clone().expandByScalar(R);
+  for (const o of [new THREE.Vector3(), ...offsets]) for (let i = 0; i < index.length; i += 3) {
+    const t = [index[i] * 3, index[i + 1] * 3, index[i + 2] * 3];
+    const self = o.x === 0 && o.y === 0 && o.z === 0;
+    // 隣の室は、レイの届く所だけ
+    if (!self && !t.some((k) => pos[k] + o.x > box.min.x && pos[k] + o.x < box.max.x && pos[k + 1] + o.y > box.min.y && pos[k + 1] + o.y < box.max.y && pos[k + 2] + o.z > box.min.z && pos[k + 2] + o.z < box.max.z)) continue;
+    for (const k of t) ctx.push(pos[k] + o.x, pos[k + 1] + o.y, pos[k + 2] + o.z);
+    if (self && opts.shadows && !quiet[index[i]] && mat[index[i]] !== M.LAMP) for (const k of t) own.push(pos[k], pos[k + 1], pos[k + 2]);
   }
-  const pos = geo.attributes.position, nor = geo.attributes.normal;
-  const out = new Float32Array(n);
-  const ray = new THREE.Ray();
-  const p = new THREE.Vector3(), nn = new THREE.Vector3(), t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), d = new THREE.Vector3();
-  const chunk = 3000;
-  for (let s = 0; s < n; s += chunk) {
-    const e = Math.min(n, s + chunk);
-    for (let i = s; i < e; i++) {
-      p.fromBufferAttribute(pos, i);
-      nn.fromBufferAttribute(nor, i).normalize();
-      t1.set(Math.abs(nn.x) < 0.9 ? 1 : 0, Math.abs(nn.x) < 0.9 ? 0 : 1, 0).cross(nn).normalize();
-      t2.crossVectors(nn, t1);
-      const rot = (i * 0.618034) % 1 * Math.PI * 2, cr = Math.cos(rot), sr = Math.sin(rot);
-      let occ = 0;
-      for (let k = 0; k < N; k++) {
-        const a = dirs[k];
-        const x = a.x * cr - a.y * sr, y = a.x * sr + a.y * cr;
-        d.copy(t1).multiplyScalar(x).addScaledVector(t2, y).addScaledVector(nn, a.z).normalize();
-        ray.origin.copy(p).addScaledVector(nn, 0.004);
-        ray.direction.copy(d);
-        const hit = bvh.raycastFirst(ray, THREE.DoubleSide, 0, opts.maxDist);
-        if (hit) { const q = hit.distance / opts.maxDist; occ += 1 - q * q; }
-      }
-      out[i] = Math.pow(1 - occ / N, 1.4);
-    }
-    onProgress?.(e / n);
-    await new Promise((r) => setTimeout(r, 0));
-  }
-  geo.setAttribute('aAO', new THREE.BufferAttribute(out, 1));
-  cachePut(key, out);
+  const setup: BakeSetup = { ctx: new Float32Array(ctx), own: opts.shadows ? new Float32Array(own) : null, pos, nor, lamps: lampPositions(), rays: opts.rays, maxDist: R };
+
+  const out = new Uint8Array(n * 4), chunk = 2500;
+  let next = 0, done = 0;
+  const crew = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+  await Promise.all(Array.from({ length: crew }, () => new Promise<void>((res, rej) => {
+    const w = new Worker(new URL('./bake.worker.ts', import.meta.url), { type: 'module' });
+    const give = () => {
+      if (next >= n) { w.terminate(); res(); return; }
+      const from = next; next = Math.min(n, next + chunk);
+      w.postMessage({ from, to: next });
+    };
+    w.onmessage = (e: MessageEvent<{ from: number; out: Uint8Array }>) => { out.set(e.data.out, e.data.from * 4); done += e.data.out.length / 4; onProgress?.(done / n); give(); };
+    w.onerror = (e) => { w.terminate(); rej(new Error(e.message)); };
+    w.postMessage({ setup });
+    give();
+  })));
+  put(out);
+  cachePut(key, opts.label, out);
 }

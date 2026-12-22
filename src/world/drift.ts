@@ -25,7 +25,7 @@ attribute vec4 aSeed;
 uniform vec3 uCenter, uLampPos[2], uLampCol[2], uRgb, uAmb;
 uniform vec4 uMove;  // 落ちた距離, 時刻, 揺れ, 回り方
 uniform vec4 uShape; // 種類, 大きさ, 幅, 高さ（漂う範囲）
-uniform float uEmit, uFog;
+uniform float uEmit, uFog, uFloor; // uFloor = 換気孔の中での、基準の階の高さ（階が変わっても、降るものは飛ばない）
 varying vec3 vCol; varying vec2 vUv; flat varying float vPick;
 mat3 rx(float a) { float c = cos(a), s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c); }
 mat3 ry(float a) { float c = cos(a), s = sin(a); return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); }
@@ -33,7 +33,7 @@ mat3 rz(float a) { float c = cos(a), s = sin(a); return mat3(c, s, 0.0, -s, c, 0
 void main() {
   int k = int(uShape.x + 0.5);
   float span = uShape.w, t = uMove.y, pace = 0.65 + 0.7 * aSeed.y;
-  float h = mod(aSeed.x * span - uMove.x * pace, span);
+  float h = mod(aSeed.x * span - uMove.x * pace - uFloor, span);
   float s = t * (0.8 + 0.7 * aSeed.z) * (k == 0 ? 1.3 : 1.0) + aSeed.w * 40.0;
   float a = aSeed.z * 6.2831853 + t * 0.08 * uMove.w, r = uShape.z * sqrt(aSeed.w);
   vec3 c = uCenter + vec3(cos(a) * r + 0.16 * uMove.z * sin(s), h + 0.05 * uMove.z * cos(s * 2.0), sin(a) * r + 0.16 * uMove.z * cos(s * 0.8));
@@ -117,7 +117,7 @@ interface Field { mesh: THREE.InstancedMesh; u: Record<string, THREE.IUniform>; 
 export class DriftField {
   readonly group = new THREE.Group();
   private fields: Field[] = [];
-  private from = { q: 0, r: 0 };
+  private from = { q: 0, r: 0, z: 0 };
 
   constructor() {
     const g = new THREE.PlaneGeometry(1, 1, 4, 6), seeds = new Float32Array(MAX * 4), tex = letters();
@@ -127,7 +127,7 @@ export class DriftField {
       const u: Field['u'] = {
         uCenter: { value: new THREE.Vector3() }, uLampPos: { value: [new THREE.Vector3(), new THREE.Vector3()] }, uLampCol: { value: [new THREE.Vector3(), new THREE.Vector3()] },
         uRgb: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Color() }, uMove: { value: new THREE.Vector4() }, uShape: { value: new THREE.Vector4() },
-        uEmit: { value: 0 }, uFog: { value: 0.036 }, uExposure: { value: 1 }, uLetters: { value: tex },
+        uEmit: { value: 0 }, uFloor: { value: 0 }, uFog: { value: 0.036 }, uExposure: { value: 1 }, uLetters: { value: tex },
       };
       const mesh = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: u, vertexShader: vert, fragmentShader: frag }), MAX);
       mesh.frustumCulled = false; mesh.visible = false;
@@ -141,7 +141,7 @@ export class DriftField {
     const found: { d: number; dr: number; dq: number; spec: Drift; key: string }[] = [];
     for (let dr = -3; dr <= 3; dr++) for (let dq = -1; dq <= 1; dq++) cellState(q + dq, r + dr, z).drifts.forEach((spec, i) => found.push({ d: Math.abs(dr) + Math.abs(dq) * 2 + i * 0.1, dr, dq, spec, key: `${q + dq},${r + dr},${i},${spec.kind},${spec.where}` }));
     found.sort((a, b) => a.d - b.d); found.length = Math.min(found.length, FIELDS);
-    this.from = { q, r };
+    this.from = { q, r, z };
     // 見えていたものは同じ枠のまま動かし続ける
     const free = this.fields.filter((f) => !found.some((x) => x.key === f.key));
     for (const x of found) {
@@ -158,6 +158,7 @@ export class DriftField {
       const shaft = s.where === 'shaft', span = shaft ? SPAN : 2.6;
       f.fallen = (f.fallen + s.fall * dt) % (span * 1000);
       f.u.uCenter.value.set(f.dr * P, shaft ? -SPAN / 2 : 0, f.dq * D);
+      f.u.uFloor.value = shaft ? (((this.from.z * H) % SPAN) + SPAN) % SPAN : 0;
       f.u.uMove.value.set(f.fallen, time, s.sway, s.spin);
       f.u.uShape.value.set(KIND[s.kind], s.size, shaft ? SHAFT_A * 0.68 : 3.05, span);
       f.u.uRgb.value.set(...s.rgb); f.u.uEmit.value = s.emit; f.u.uExposure.value = exposure; f.u.uFog.value = fog;

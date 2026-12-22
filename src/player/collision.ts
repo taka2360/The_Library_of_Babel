@@ -5,7 +5,7 @@ import { A, P, D, HALL_HW, SHELF_DEPTH, PASS_DOOR, SHAFT_A, STAIR_X, STAIR_Z, ST
 
 const K = Math.sqrt(3) / 2;
 
-function hexMax(x: number, z: number) {
+export function hexMax(x: number, z: number) {
   return Math.max(Math.abs(x), Math.abs(0.5 * x + K * z), Math.abs(0.5 * x - K * z));
 }
 function rect(x: number, z: number, x0: number, x1: number, z0: number, z1: number) {

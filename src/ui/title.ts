@@ -26,16 +26,29 @@ const SETTINGS = `
   ${check('flicker', '灯りの揺らぎ', '弱った灯りが揺れ、ときどき翳りが回廊を渡る')}
   <div class="opt"><span id="o-h">館内の表示</span><div class="seg" role="radiogroup" aria-labelledby="o-h">${[['full', 'すべて'], ['light', '控えめ'], ['off', 'なし']].map(([v, t]) => `<label><input type="radio" name="hud" data-k="hud" value="${v}">${t}</label>`).join('')}</div></div>
   <h3>操作と音</h3>
-  ${slider('sensitivity', 'マウス感度', 0.3, 2.5, 0.05)}
+  ${slider('sensitivity', '視点の感度', 0.3, 2.5, 0.05)}
   ${check('headBob', '頭の揺れ', '歩くと視点が揺れる（酔いやすい方はオフに）')}
   ${slider('volume', '音量', 0, 1, 0.01)}`;
 
-const KEYS = `
+const FINGERS = `<div class="by-touch">
+  <h2>操作</h2>
+  <h3>歩く</h3>
+  <dl>${keys(['画面の左側'], '触れて倒すと歩く。大きく倒すと早歩き')}
+  ${keys(['画面の右側'], 'なぞって見回す')}
+  ${keys(['跳ぶ'], '換気孔の手すり際では、乗り越えて飛び降りる。落ちているあいだは、近くの階につかまる')}
+  ${keys(['歩き続ける'], '回廊に沿って自動で歩く。視線は自由に動かせる')}</dl>
+  <h3>読む</h3>
+  <dl>${keys(['本を叩く'], '手に取る')}
+  ${keys(['頁をはらう'], '頁をめくる')}
+  ${keys(['頁を叩く'], '拡大する・もとに戻す')}</dl></div>`;
+
+const KEYS = `${FINGERS}<div class="by-keys">
   <h2>操作</h2>
   <h3>歩く</h3>
   <dl>${keys(['W', 'A', 'S', 'D'], '移動。階段は入口から螺旋に沿って歩く')}
   ${keys(['Shift'], '早歩き')}
-  ${keys(['Space'], '歩き続ける。視線は自由に動かせる')}
+  ${keys(['Space'], '跳ぶ。換気孔の手すり際では、乗り越えて飛び降りる。落ちているあいだは、近くの階につかまる')}
+  ${keys(['R'], '歩き続ける。視線は自由に動かせる')}
   ${keys(['マウス'], '視点')}</dl>
   <h3>読む・探す</h3>
   <dl>${keys(['E', 'クリック'], '見つめている本を手に取る')}
@@ -45,7 +58,7 @@ const KEYS = `
   <dl>${keys(['Esc'], '一時停止')}
   ${keys(['1', '2', '3', '4'].map((x) => `K${x}`), '画質を切り替える')}
   ${keys(['H'], '館内の表示を切り替える（すべて・控えめ・なし）')}
-  ${keys(['F3'], '計測を表示する')}</dl>`.replace(/<kbd>K(\d)/g, '<kbd>$1');
+  ${keys(['F3'], '計測を表示する')}</dl></div>`.replace(/<kbd>K(\d)/g, '<kbd>$1');
 
 export class TitleUI {
   private el = document.getElementById('title') as HTMLElement;
@@ -70,7 +83,8 @@ export class TitleUI {
     this.el.append(this.menu, this.foot);
     for (const [k, html] of [['settings', SETTINGS], ['keys', KEYS]] as const) {
       const p = document.createElement('section');
-      p.className = 'pane'; p.id = `pane-${k}`; p.hidden = true; p.innerHTML = html;
+      p.className = 'pane'; p.id = `pane-${k}`; p.hidden = true; p.innerHTML = `${html}<button class="btn done">閉じる</button>`;
+      p.querySelector('.done')!.addEventListener('click', () => { this.open(null); this.menu.querySelector<HTMLElement>(`[data-a=${k}]`)!.focus({ preventScroll: true }); });
       p.setAttribute('aria-label', k === 'settings' ? '設定' : '操作');
       p.addEventListener('click', (e) => e.stopPropagation());
       this.el.append(p);

@@ -45,7 +45,7 @@ export class SearchUI {
             <label><input type="radio" name="sm" value="contains" checked><span>その文章を含む本 <small>前後はでたらめな文字</small></span></label>
             <label><input type="radio" name="sm" value="only"><span>その文章だけが書かれた本 <small>残りは空白</small></span></label>
           </div>
-          <div class="row go"><button class="btn primary" data-a="go">探す</button><button class="btn" data-a="close">閉じる（Esc）</button></div>
+          <div class="row go"><button class="btn primary" data-a="go">探す</button><button class="btn" data-a="close">閉じる<span class="key">（Esc）</span></button></div>
         </div>
         <div class="answer">
           <div class="empty"><canvas aria-hidden="true"></canvas><p role="status"></p></div>
@@ -99,7 +99,8 @@ export class SearchUI {
   open() {
     this.el.classList.add('open');
     this.emblem.run(true);
-    setTimeout(() => this.ta.focus(), 50);
+    // 指で操作しているときは、入力欄に触れるまで画面のキーボードを出さない
+    if (!document.documentElement.classList.contains('touch')) setTimeout(() => this.ta.focus(), 50);
   }
   /** 本や立体図へ移るあいだ隠す（onClose は呼ばない） */
   hide() { this.el.classList.remove('open'); this.emblem.run(false); }

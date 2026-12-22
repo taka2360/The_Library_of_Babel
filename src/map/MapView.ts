@@ -71,7 +71,6 @@ export class MapView {
   onClose?: () => void;
   /** 層が変わったとき（音などに） */
   onChapter?: (act: number) => void;
-  standalone = false;
   private btns: Record<string, HTMLButtonElement> = {};
   private W = 0; private Hh = 0; private dpr = 1;
   // 描画用の縮尺のずれ（格子は自己相似なので、整数ぶんずれても見た目は同じ）
@@ -117,7 +116,7 @@ export class MapView {
       }
       this.el.appendChild(g);
     };
-    group('tr', [['view', ic.view, '視点を戻す'], ['close', ic.close, '閉じる（M）']]);
+    group('tr', [['view', ic.view, '視点を戻す'], ['close', ic.close, '閉じる']]);
     group('br', [['retreat', `${ic.retreat}<span>後退</span>`, 'ゆっくり後退する（R）'], ['home', ic.here, '現在地（0）'], ['max', '全体', '図書館の全体（9）']]);
     for (const [k, t] of [['zin', '+'], ['zout', '−']]) {
       const b = document.createElement('button');
@@ -138,7 +137,8 @@ export class MapView {
     this.bindInput();
     // 館内を歩いているあいだの、手の空いたときに済ませておく
     const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 200));
-    window.setTimeout(() => idle(() => this.warm(), { timeout: 6000 }), 7000);
+    // （スマホでは記憶域が惜しいので、開いたときに用意する）
+    if (!matchMedia('(pointer: coarse)').matches) window.setTimeout(() => idle(() => this.warm(), { timeout: 6000 }), 7000);
   }
 
   private action(k: string) {
@@ -176,7 +176,6 @@ export class MapView {
   }
   open() {
     this.isOpen = true; this.el.classList.add('open');
-    this.btns.close.style.display = this.standalone ? 'none' : '';
     this.warm();
     this.lastZ = null; this.openT = this.time;
     this.lastLogW = null;
@@ -278,7 +277,7 @@ export class MapView {
       if (e.code === 'ArrowRight') { this.yaw -= 0.12; this.idle = 0; }
       if (e.code === 'ArrowUp') { this.pitch += 0.08; this.idle = 0; }
       if (e.code === 'ArrowDown') { this.pitch -= 0.08; this.idle = 0; }
-      if ((e.code === 'Escape' || e.code === 'KeyM') && !this.standalone) this.close();
+      if (e.code === 'Escape' || e.code === 'KeyM') this.close();
     });
   }
   /** 第Ⅶ層では、ドラッグが四次元の回転になる */
@@ -300,7 +299,10 @@ export class MapView {
   /** 画面の幅 logW になる U */
   private uForW(logW: number) { return this.uForZ(logW - Math.log10(this.W)); }
   // 下中央の縮尺バー
-  private get barW() { return Math.max(200, Math.min(320, this.W - 520)); }
+  /** 横に持ったスマホのような、背の低い画面。注記を減らして重なりを避ける */
+  private get short() { return this.Hh < 480 && this.W >= 500; }
+  private get barW() { return this.short ? 130 : Math.max(200, Math.min(320, this.W - 520)); }
+  private get barX() { return this.W / 2 - (this.short ? 44 : 0); }
 
   // ───────── 毎フレーム ─────────
   update(dt: number) {
@@ -400,8 +402,8 @@ export class MapView {
     }
     this.dpr = dpr;
     this.W = w; this.Hh = h;
-    this.btns.zin.style.left = `${w / 2 - this.barW / 2 - 52}px`;
-    this.btns.zout.style.left = `${w / 2 + this.barW / 2 + 6}px`;
+    this.btns.zin.style.left = `${this.barX - this.barW / 2 - 52}px`;
+    this.btns.zout.style.left = `${this.barX + this.barW / 2 + 6}px`;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
@@ -453,7 +455,7 @@ export class MapView {
     const wait = !this.m3!.hiveReady && this.openAge > 0.6 && Math.log10(P / 2.4) > this.Z;
     this.prepA += ((wait ? 1 : 0) - this.prepA) * (1 - Math.exp(-dt * 4));
     if (this.prepA < 0.02) return;
-    const c = this.ctx, cx = this.W / 2, cy = this.Hh / 2 + (this.W < 700 || this.Hh < 900 ? -110 : 46), w = 90;
+    const c = this.ctx, cx = this.W / 2, cy = this.Hh / 2 + (this.short ? 88 : this.W < 700 || this.Hh < 900 ? -110 : 46), w = 90;
     c.save(); c.globalAlpha = this.prepA;
     c.font = `14px ${FONT}`; c.fillStyle = INK(0.8); c.textBaseline = 'alphabetic';
     spacedC(c, '図面を広げています', cx, cy, 4);
@@ -728,11 +730,11 @@ export class MapView {
     const narrow = this.W < 700;
     c.save(); c.globalAlpha = fa;
     const cx = this.W / 2;
-    const y0 = narrow ? 134 : 48;
+    const y0 = this.short ? 30 : narrow ? 134 : 48;
     c.textAlign = 'center'; c.textBaseline = 'alphabetic';
     c.fillStyle = AMB(0.95); c.font = `13px ${FONT}`;
     spacedC(c, '画面の幅', cx, y0, 5);
-    const big = narrow ? 32 : 56;
+    const big = this.short ? 28 : narrow ? 32 : 56;
     const yb = y0 + big + 4;
     if (logW < 24) {
       c.fillStyle = INK(0.97); c.font = `300 ${big}px ${FONT}`;
@@ -852,7 +854,7 @@ export class MapView {
     if (a <= 0) return;
     const Z = this.Z;
     const logW = Z + Math.log10(this.W);
-    const cx = this.W / 2, by = this.Hh - (this.W < 700 ? 100 : 54);   // 狭い画面では、右下のボタンと重ならないように一段上へ
+    const cx = this.barX, by = this.Hh - (this.W < 700 && !this.short ? 100 : 54);   // 狭い画面では、右下のボタンと重ならないように一段上へ
     const bw = this.barW;
     c.save(); c.globalAlpha = a;
     c.fillStyle = 'rgba(13,10,7,.86)'; c.strokeStyle = GOLD(0.42); c.lineWidth = 1;
@@ -1012,6 +1014,7 @@ export class MapView {
         else { c.strokeStyle = INK(0.4); c.lineWidth = 1; c.stroke(); }
       }
     }
+    if (this.short) { c.restore(); return; }
     if (narrow) { c.restore(); this.drawCorner(x); return; }
     let y = 158;
     let i = 0;
@@ -1088,7 +1091,7 @@ export class MapView {
     const c = this.ctx;
     const narrow = this.W < 700;
     const x = narrow ? 22 : 38;
-    const y = narrow ? this.Hh - 262 : Math.max(424, this.Hh * 0.56);
+    const y = this.short ? 158 : narrow ? this.Hh - 262 : Math.max(424, this.Hh * 0.56);
     const w = Math.min(400, this.W - x * 2);
     c.save(); c.globalAlpha = a;
     this.shade(x + 170, y + 26, 330, 92, 0.9);
@@ -1118,8 +1121,8 @@ export class MapView {
     g.addColorStop(0, 'rgba(3,2,1,0)'); g.addColorStop(0.3, 'rgba(3,2,1,.76)'); g.addColorStop(0.78, 'rgba(3,2,1,.76)'); g.addColorStop(1, 'rgba(3,2,1,0)');
     c.save(); c.globalAlpha = a; c.fillStyle = g; c.fillRect(0, t, this.W, h); c.restore();
   }
-  private get chapterY() { return this.Hh * (this.W < 700 ? 0.62 : 0.7); }
-  private get chapterSize() { return this.W < 700 ? 34 : Math.min(84, this.Hh * 0.078); }
+  private get chapterY() { return this.Hh * (this.short ? 0.52 : this.W < 700 ? 0.62 : 0.7); }
+  private get chapterSize() { return this.W < 700 || this.short ? 34 : Math.min(84, this.Hh * 0.078); }
 
   /** 層が変わったときの章の題（下三分の一） */
   private drawChapter() {
@@ -1176,7 +1179,7 @@ export class MapView {
     const c = this.ctx;
     const narrow = this.W < 700;
     const x = narrow ? 22 : 38;
-    let y = narrow ? Math.max(this.Hh * 0.47, this.Hh - 392) : Math.max(424, this.Hh * 0.5);
+    let y = this.short ? 140 : narrow ? Math.max(this.Hh * 0.47, this.Hh - 392) : Math.max(424, this.Hh * 0.5);
     const lines: [string, number, number, string][] = [
       // 文, 大きさ, 透明度, 色
       ['これが図書館の全体。', narrow ? 17 : 20, 0.97, 'ink'],

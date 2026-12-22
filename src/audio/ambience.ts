@@ -175,6 +175,21 @@ export class Ambience {
     }
   }
 
+  private rush: { g: GainNode; f: BiquadFilterNode } | null = null;
+  /** 換気孔を落ちるときの風切り音（0..1） */
+  setRush(k: number) {
+    if (!this.ready || (!this.rush && k <= 0)) return;
+    const ctx = this.ctx!, t = ctx.currentTime;
+    if (!this.rush) {
+      const n = this.noise(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      f.type = 'bandpass'; f.Q.value = 0.5; f.frequency.value = 200; g.gain.value = 0;
+      n.connect(f).connect(g); g.connect(this.master); n.start();
+      this.rush = { g, f };
+    }
+    this.rush.g.gain.setTargetAtTime(0.3 * k * k, t, k > 0 ? 0.12 : 0.25);
+    this.rush.f.frequency.setTargetAtTime(200 + 480 * k, t, 0.2);
+  }
+
   /** 狭い場所（ホール・横通路）では空気をこもらせる */
   setEnclosure(k: number) {
     if (!this.ctx) return;

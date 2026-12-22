@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   A, S, CEIL, H, HALL_HW, D, SHAFT_A, RAIL_H, SHELF_DEPTH, SHELF_INNER_W, SHELF_LEVELS,
   SHELF_BASE, SHELF_PITCH, BOOKS_PER_SHELF, STAIR_X, STAIR_Z, STAIR_R, STAIR_POST, STAIR_STEPS,
-  STAIR_ENTRY, BED_DOOR, SIDE_ROOM, PASS_DOOR, PASS, MIRROR, SHELF_WALLS, ALL_SIDES, LAMP_WALLS,
+  STAIR_ENTRY, BED_DOOR, SIDE_ROOM, PASS_DOOR, PASS, MIRROR, SIGN, SHELF_WALLS, ALL_SIDES, LAMP_WALLS,
   LAMP_LOCAL_X, LAMP_INSET, LAMP_Y, mulberry32,
 } from './layout';
 import { Geo, M, PART_OF, variant, wallFrame, local, at, hexPoint, hexPoly, beam, sphereInto } from './geo';
@@ -321,11 +321,12 @@ function hall(g: Geo, lod: 0 | 1, isMirror: boolean) {
     const m = MIRROR, z = HALL_HW - 0.033;
     g.box(at(m.x, (m.y0 + m.y1) / 2, HALL_HW - 0.02), m.w + 0.1, m.y1 - m.y0 + 0.1, 0.04, M.DARKWOOD);
     g.quad(v(m.x - m.w / 2, m.y0, z - 0.012), v(m.x + m.w / 2, m.y0, z - 0.012), v(m.x + m.w / 2, m.y1, z - 0.012), v(m.x - m.w / 2, m.y1, z - 0.012), v(0, 0, -1), M.MIRROR, { uv: [0, 0, 1, 1] });
-    g.box(at(m.x, 1.45, -HALL_HW + 0.012), 0.36, 0.22, 0.012, M.BRASS);
-    // 銘板の文字の面。回廊・室・階の番号はシェーダーが室ごとに刻む
+    g.box(at(m.x, SIGN.y, -HALL_HW + 0.006), SIGN.w + 0.1, SIGN.h + 0.1, 0.03, M.DARKWOOD);
+    g.box(at(m.x, SIGN.y, -HALL_HW + 0.012), SIGN.w + 0.04, SIGN.h + 0.04, 0.03, M.BRASS);
+    // 道標の文字の面。中身は render/plate.ts がホールごとに刻む
     if (lod === 0) {
-      const pz = -HALL_HW + 0.0195, pw = 0.17, ph = 0.1;
-      g.quad(v(m.x - pw, 1.45 - ph, pz), v(m.x + pw, 1.45 - ph, pz), v(m.x + pw, 1.45 + ph, pz), v(m.x - pw, 1.45 + ph, pz), v(0, 0, 1), M.PLATE, { uv: [0, 0, 1, 1] });
+      const pz = -HALL_HW + 0.0285, pw = SIGN.w / 2, ph = SIGN.h / 2, sy = SIGN.y;
+      g.quad(v(m.x - pw, sy - ph, pz), v(m.x + pw, sy - ph, pz), v(m.x + pw, sy + ph, pz), v(m.x - pw, sy + ph, pz), v(0, 0, 1), M.PLATE, { uv: [0, 0, 1, 1] });
     }
   }
   stair(g, lod);

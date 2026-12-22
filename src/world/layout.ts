@@ -40,6 +40,8 @@ export const PASS = { x0: 6.45, x1: 7.35, h: 2.1 };       // 横通路（Z = HAL
 
 // 鏡（+Z 壁、寝室扉と小扉の間）
 export const MIRROR = { x: 5.62, w: 0.62, y0: 0.75, y1: 1.95 };
+// 道標（鏡の向かい、-Z 壁）。左右の六角形の名を刻む真鍮の板
+export const SIGN = { w: 0.92, h: 0.46, y: 1.5 };
 
 // 棚のある 4 面（外向き法線の角度）。0° と 180° はホールへの開口。
 export const SHELF_WALLS = [60, 120, 240, 300].map((d) => (d * Math.PI) / 180);

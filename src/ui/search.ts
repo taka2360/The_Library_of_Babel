@@ -1,41 +1,13 @@
 import { normalize, search, libraryReady, SearchResult, LogInfo } from '../book/library';
 import { shortCoord, PAGE_CHARS } from '../book/text';
 import { P, D, H, ALPHABET } from '../world/layout';
-import { lengthText, durationText, sci, WALK_SPEED } from '../map/scale';
+import { lengthText, durationText, sci, WALK_SPEED, LOG_BOOKS } from '../map/scale';
+import { Emblem } from './emblem';
+import { roomPlan, shelfElevation } from './plan';
+import { supHtml } from './text';
 import type { FindRef } from '../state/persist';
 
 // 「この文章が書かれた本はどこにあるか」を計算で探す画面。
-
-const css = /* css */ `
-#search { position: fixed; inset: 0; z-index: 8; display: none; align-items: center; justify-content: center;
-  background: rgba(4,3,2,.62); backdrop-filter: blur(7px) brightness(.5); -webkit-backdrop-filter: blur(7px) brightness(.5);
-  color: #d9cfbf; font-family: inherit; }
-#search.open { display: flex; animation: rd-in .5s ease; }
-#search .box { width: min(760px, 92vw); max-height: 92vh; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 8px; }
-#search h2 { margin: 0; font-weight: 400; font-size: 18px; letter-spacing: .6em; text-align: center; color: #e6dccb; }
-#search .lead { font-size: 12px; line-height: 2; letter-spacing: .12em; color: #a99d89; text-align: center; }
-#search textarea { width: 100%; box-sizing: border-box; height: 110px; resize: vertical; background: rgba(0,0,0,.45);
-  border: 1px solid rgba(217,207,191,.3); color: #e6dccb; font: 14px/1.6 "Courier New", ui-monospace, monospace; padding: 10px 12px; }
-#search textarea:focus { outline: none; border-color: rgba(217,207,191,.7); }
-#search .norm { font: 12px/1.6 "Courier New", monospace; color: #8c8272; min-height: 1.6em; word-break: break-all; }
-#search .notes { font-size: 11px; letter-spacing: .1em; color: #8c7a5c; }
-#search .row { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; font-size: 12px; letter-spacing: .12em; color: #b9ad98; }
-#search input[type=radio] { accent-color: #b9ad98; }
-#search button { background: none; border: 1px solid rgba(217,207,191,.35); color: #d9cfbf; font: 12px inherit; font-family: inherit;
-  letter-spacing: .2em; padding: 7px 14px; cursor: pointer; }
-#search button:hover:not(:disabled) { border-color: rgba(217,207,191,.85); }
-#search button:disabled { opacity: .35; cursor: default; }
-#search button.primary { border-color: rgba(217,207,191,.7); padding: 8px 26px; }
-#search .status { font-size: 12px; letter-spacing: .15em; color: #b9ad98; min-height: 1.2em; }
-#search .result { display: none; border-top: 1px solid rgba(217,207,191,.2); padding-top: 14px; gap: 10px; flex-direction: column; }
-#search .result.show { display: flex; }
-#search dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; font-size: 12px; letter-spacing: .1em; }
-#search dt { color: #8c8272; text-align: right; }
-#search dd { margin: 0; color: #e0d6c4; font-family: "Courier New", monospace; letter-spacing: .02em; word-break: break-all; }
-#search dd.ja { font-family: inherit; letter-spacing: .1em; }
-#search .verify { font-size: 11px; letter-spacing: .1em; color: #8c8272; }
-#search .hint { font-size: 11px; letter-spacing: .2em; color: #6f6656; text-align: center; }
-`;
 
 export interface Found { ref: FindRef; res: SearchResult; len: number; page: number }
 
@@ -43,7 +15,8 @@ export class SearchUI {
   el: HTMLElement;
   private ta: HTMLTextAreaElement;
   private normEl: HTMLElement;
-  private notesEl: HTMLElement;
+  private waitEl: HTMLElement;
+  private emblem: Emblem;
   private statusEl: HTMLElement;
   private resultEl: HTMLElement;
   private goBtn: HTMLButtonElement;
@@ -56,39 +29,48 @@ export class SearchUI {
   onClose?: () => void;
 
   constructor() {
-    const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
     this.el = document.createElement('div');
     this.el.id = 'search';
+    this.el.setAttribute('role', 'dialog');
+    this.el.setAttribute('aria-label', '本を探す');
     this.el.innerHTML = `
       <div class="box">
-        <h2>書架を探す</h2>
-        <div class="lead">25 の記号で書けるあらゆる文章は、この図書館のどこかの本に、すでに書かれている。<br>
-          打ち込んだ文章が載っている本の場所を、計算で割り出します。</div>
-        <textarea maxlength="3200" spellcheck="false" placeholder="the library is unlimited and cyclical."></textarea>
-        <div class="norm"></div>
-        <div class="notes"></div>
-        <div class="row">
-          <label><input type="radio" name="sm" value="contains" checked> その文章を含む本（前後はでたらめな文字）</label>
-          <label><input type="radio" name="sm" value="only"> その文章だけが書かれた本（残りは空白）</label>
+        <div class="ask">
+          <h2>本を探す</h2>
+          <p class="lead">25 の記号で書けるあらゆる文章は、この図書館のどこかの本に、すでに書かれている。打ち込んだ文章が載っている本の場所を、計算で割り出します。</p>
+          <textarea maxlength="3200" spellcheck="false" aria-label="探す文章" placeholder="the library is unlimited and cyclical."></textarea>
+          <div class="types" aria-hidden="true">${[...ALPHABET].map((ch) => `<span data-ch="${ch}">${ch === ' ' ? '␣' : ch}</span>`).join('')}</div>
+          <div class="norm"></div>
+          <div class="modes">
+            <label><input type="radio" name="sm" value="contains" checked><span>その文章を含む本 <small>前後はでたらめな文字</small></span></label>
+            <label><input type="radio" name="sm" value="only"><span>その文章だけが書かれた本 <small>残りは空白</small></span></label>
+          </div>
+          <div class="row go"><button class="btn primary" data-a="go">探す</button><button class="btn" data-a="close">閉じる（Esc）</button></div>
         </div>
-        <div class="row"><button class="primary" data-a="go">探す</button><span class="status"></span></div>
-        <div class="result">
-          <dl></dl>
-          <div class="verify"></div>
-          <div class="row">
-            <button data-a="open">その本を開く</button>
-            <button data-a="map">マップで見る</button>
-            <button data-a="another">同じ文章を含む、別の本</button>
-            <button data-a="share">URL をコピー</button>
+        <div class="answer">
+          <div class="empty"><canvas aria-hidden="true"></canvas><p role="status"></p></div>
+          <div class="result">
+            <dl class="coords"></dl>
+            <div class="shelf" style="--i:3"></div>
+            <p class="spot" style="--i:4"></p>
+            <dl class="far" style="--i:5"></dl>
+            <p class="verify" style="--i:6"></p>
+            <div class="row" style="--i:7">
+              <button class="btn primary" data-a="open">その本を開く</button>
+              <button class="btn" data-a="map">立体図で見る</button>
+              <button class="btn" data-a="another">同じ文章を含む、別の本</button>
+              <button class="btn" data-a="share">URL をコピー</button>
+            </div>
+            <div class="status" role="status" style="--i:8"></div>
           </div>
         </div>
-        <div class="row" style="justify-content:center"><button data-a="close">閉じる（Esc）</button></div>
-        <div class="hint">使える記号: ${ALPHABET.slice(0, 22)}　空白　,　.　（j q x z は近い字に置き換えます）</div>
       </div>`;
     document.body.appendChild(this.el);
     this.ta = this.el.querySelector('textarea')!;
     this.normEl = this.el.querySelector('.norm')!;
-    this.notesEl = this.el.querySelector('.notes')!;
+    this.waitEl = this.el.querySelector('.empty p')!;
+    this.emblem = new Emblem(this.el.querySelector('.empty canvas')!);
+    this.emblem.progress = 1;
     this.statusEl = this.el.querySelector('.status')!;
     this.resultEl = this.el.querySelector('.result')!;
     this.goBtn = this.el.querySelector('[data-a=go]')!;
@@ -109,17 +91,21 @@ export class SearchUI {
       else if (a === 'share' && this.found) this.onShare?.(this.found).then((ok) => this.status(ok ? 'URL をコピーしました（受け取った人の画面でも、同じ本が計算されます）' : 'コピーできませんでした'));
     }));
     this.preview();
+    this.idleText();
   }
 
   get isOpen() { return this.el.classList.contains('open'); }
 
   open() {
     this.el.classList.add('open');
+    this.emblem.run(true);
     setTimeout(() => this.ta.focus(), 50);
   }
+  /** 本や立体図へ移るあいだ隠す（onClose は呼ばない） */
+  hide() { this.el.classList.remove('open'); this.emblem.run(false); }
   close() {
     if (!this.isOpen) return;
-    this.el.classList.remove('open');
+    this.hide();
     this.onClose?.();
   }
 
@@ -129,12 +115,20 @@ export class SearchUI {
 
   private preview() {
     const { text, notes } = normalize(this.ta.value);
-    this.normEl.textContent = text ? `図書館の記号では: ${text.length > 240 ? text.slice(0, 240) + '…' : text}` : '';
-    this.notesEl.textContent = notes.join('　/　');
+    // 打ち込んだとおりに書けるなら何も言わない。置き換えたときだけ、図書館の記号での綴りと理由を見せる
+    this.normEl.textContent = '';
+    if (notes.length && text) {
+      const q = document.createElement('q');
+      q.textContent = text.length > 160 ? text.slice(0, 160) + '…' : text;
+      this.normEl.append('図書館の記号では　', q, ...notes.map((n) => Object.assign(document.createElement('span'), { textContent: n })));
+    } else this.normEl.textContent = notes.join('　');
+    const used = new Set(text);
+    this.el.querySelectorAll<HTMLElement>('.types span').forEach((e) => e.classList.toggle('lit', used.has(e.dataset.ch!)));
     this.goBtn.disabled = this.busy || text.trim().length === 0;
   }
 
   private status(t: string) { this.statusEl.textContent = t; }
+  private idleText() { this.waitEl.innerHTML = supHtml(`<b>${sci(LOG_BOOKS, 0).replace('1 × ', '')} 冊</b><br>そのどこかに、もう書かれている。`); }
 
   /** URL で渡された検索をそのまま実行する */
   async runRef(f: FindRef) {
@@ -151,7 +145,9 @@ export class SearchUI {
     const mode = fixedText ? 'contains' : this.mode;
     if (fixedText) (this.el.querySelector('input[value=contains]') as HTMLInputElement).checked = true;
     this.busy = true; this.preview();
-    this.status('計算しています…　約 609 万ビットの数を、何度か掛け合わせています');
+    this.status('');
+    this.waitEl.innerHTML = '計算しています<br>約 609 万ビットの数を、何度か掛け合わせています';
+    this.el.classList.add('busy');
     try {
       await libraryReady;
       const res = await search(text, mode, seed, this.from);
@@ -161,10 +157,13 @@ export class SearchUI {
       this.status(seed > 0 ? `${seed + 1} 冊目の本` : '');
       return this.found;
     } catch (e) {
-      this.status('計算に失敗しました: ' + String(e));
+      console.error('[babel] search', e);
+      this.found = null;
+      this.el.classList.remove('has');
+      this.waitEl.textContent = '計算に失敗しました。もう一度「探す」を押してください。';
       return null;
     } finally {
-      this.busy = false; this.preview();
+      this.busy = false; this.el.classList.remove('busy'); this.preview();
     }
   }
 
@@ -178,17 +177,18 @@ export class SearchUI {
     ]);
     const floors = res.info.dz;
     const floorText = floors.sign === 0 ? '同じ階' : `ここから ${sci(floors.log)} 階${floors.sign > 0 ? '上' : '下'}`;
-    const dl = this.resultEl.querySelector('dl')!;
-    const row = (k: string, v: string, ja = false) => `<dt>${k}</dt><dd${ja ? ' class="ja"' : ''}>${v}</dd>`;
-    dl.innerHTML =
-      row('回廊', shortCoord(a.q)) + row('室', shortCoord(a.r)) + row('階', `${shortCoord(a.z)}　<span style="font-family:inherit">${floorText}</span>`) +
-      row('本', `第 ${wall + 1} 壁　第 ${shelf + 1} 段　第 ${vol + 1} 巻　·　第 ${f.page} 頁${f.ref.mode === 'contains' ? `、${(res.pos % PAGE_CHARS) + 1} 字目から` : ''}`, true) +
-      row('ここから', `${lengthText(dist)}`, true) +
-      row('歩いて', durationText(dist - Math.log10(WALK_SPEED)), true);
-    this.resultEl.querySelector('.verify')!.textContent =
-      `検算: 求めた場所から本文を計算し直し、文章が${res.verified ? '一字残らず一致する' : '一致しない'}ことを確かめました（${(res.ms / 1000).toFixed(1)} 秒）。` +
+    const q = <T extends Element>(c: string) => this.resultEl.querySelector(c) as T;
+    q('.coords').innerHTML = [['南北', a.q], ['東西', a.r], ['上下', a.z]].map(([w, v], i) => {
+      const [num, digits] = shortCoord(v).split('（'), k = v === '0' ? w : w[v.startsWith('-') ? 1 : 0];
+      return `<div style="--i:${i}"><dt>${k}</dt><dd>${num.replace(/[-−]/, '')}</dd><dd class="n">${digits ? digits.replace('）', '') : ''}</dd></div>`;
+    }).join('');
+    q('.shelf').innerHTML = roomPlan(wall) + shelfElevation(wall, shelf, vol);
+    q('.spot').textContent = `第 ${wall + 1} 壁　第 ${shelf + 1} 段　第 ${vol + 1} 巻　第 ${f.page} 頁${f.ref.mode === 'contains' ? `、${(res.pos % PAGE_CHARS) + 1} 字目から` : ''}`;
+    q('.far').innerHTML = supHtml(`<dt>距離</dt><dd>${lengthText(dist)}（${floorText}）</dd><dt>歩くと</dt><dd>${durationText(dist - Math.log10(WALK_SPEED))}</dd>`);
+    q('.verify').textContent =
+      `${res.verified ? '求めた場所から本文を計算し直し、一字残らず一致することを確かめました' : '求めた場所の本文が一致しませんでした'}（${(res.ms / 1000).toFixed(1)} 秒）。` +
       `座標の桁数が大きすぎるため、歩いてそこへ行くことはできません。`;
-    this.resultEl.classList.add('show');
+    this.el.classList.add('has');
   }
 }
 

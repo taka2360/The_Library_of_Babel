@@ -1,13 +1,11 @@
 import * as THREE from 'three';
-import { lampPositions } from '../world/layout';
-import { M } from '../world/geo';
 import type { BakeSetup } from './bake.worker';
 
 // 全室が同一構造なので、1 セル分の光を起動時に一度だけ焼けば全室で使い回せる。
-// 焼くのは、まわりの隠れ具合（AO）と、室の 2 つのランプがどれだけ見えているか（柔らかい影）。
+// 焼くのは、まわりの隠れ具合（AO）と、いちばん開けている向き。跳ね返った光（gi.ts）を、その向きから受ける。
 // 隣接セルのコピーも置いてレイを飛ばす（開口部・吹き抜け・縁の陰影のため）。手分けして計算し、結果はブラウザに取っておく。
 
-const BAKE_VERSION = 'light-v1';
+const BAKE_VERSION = 'light-v2';
 
 function idb(): Promise<IDBDatabase | null> {
   return new Promise((res) => {
@@ -19,7 +17,7 @@ function idb(): Promise<IDBDatabase | null> {
     } catch { res(null); }
   });
 }
-async function cacheGet(key: string): Promise<Uint8Array | null> {
+export async function cacheGet(key: string): Promise<Uint8Array | null> {
   const db = await idb();
   if (!db) return null;
   return new Promise((res) => {
@@ -29,24 +27,24 @@ async function cacheGet(key: string): Promise<Uint8Array | null> {
   });
 }
 /** 新しい結果をしまう。形の変わる前の古い結果は、場所をとるだけなので捨てる */
-async function cachePut(key: string, label: string, data: Uint8Array) {
+export async function cachePut(key: string, prefix: string, data: Uint8Array) {
   const db = await idb();
   if (!db) return;
   const s = db.transaction('ao', 'readwrite').objectStore('ao');
   s.getAllKeys().onsuccess = (e) => {
-    for (const k of (e.target as IDBRequest<IDBValidKey[]>).result) if (typeof k === 'string' && (k.startsWith('ao-v') || k.startsWith(`${BAKE_VERSION}-${label}-`))) s.delete(k);
+    for (const k of (e.target as IDBRequest<IDBValidKey[]>).result) if (typeof k === 'string' && (k.startsWith('ao-v') || k.startsWith('light-v1') || k.startsWith(prefix))) s.delete(k);
     s.put(data, key);
   };
 }
 
 /** 形そのものから決まる印。形が少しでも変われば焼き直す */
-function fingerprint(a: ArrayLike<number>[]) {
+export function fingerprint(a: ArrayLike<number>[]) {
   let h = 0x811c9dc5;
   for (const x of a) for (let i = 0; i < x.length; i++) h = Math.imul(h ^ Math.round(x[i] * 8192), 0x01000193);
   return (h >>> 0).toString(36);
 }
 
-export interface BakeOptions { rays: number; maxDist: number; label: string; /** ランプの影も焼くか（粗い形では、影が大きくにじむので焼かない） */ shadows: boolean }
+export interface BakeOptions { rays: number; maxDist: number; label: string }
 
 export async function bakeLight(geo: THREE.BufferGeometry, offsets: THREE.Vector3[], opts: BakeOptions, onProgress?: (f: number) => void): Promise<void> {
   const pos = geo.attributes.position.array as Float32Array, nor = geo.attributes.normal.array as Float32Array, n = pos.length / 3;
@@ -55,8 +53,7 @@ export async function bakeLight(geo: THREE.BufferGeometry, offsets: THREE.Vector
   const cached = await cacheGet(key);
   if (cached && cached.length === n * 4) { put(cached); onProgress?.(1); return; }
 
-  const index = geo.index!.array, mat = geo.attributes.aMat.array, quiet = geo.userData.quiet as Uint8Array;
-  const own: number[] = [], ctx: number[] = [], R = opts.maxDist;
+  const index = geo.index!.array, ctx: number[] = [], R = opts.maxDist;
   geo.computeBoundingBox();
   const box = geo.boundingBox!.clone().expandByScalar(R);
   for (const o of [new THREE.Vector3(), ...offsets]) for (let i = 0; i < index.length; i += 3) {
@@ -65,13 +62,12 @@ export async function bakeLight(geo: THREE.BufferGeometry, offsets: THREE.Vector
     // 隣の室は、レイの届く所だけ
     if (!self && !t.some((k) => pos[k] + o.x > box.min.x && pos[k] + o.x < box.max.x && pos[k + 1] + o.y > box.min.y && pos[k + 1] + o.y < box.max.y && pos[k + 2] + o.z > box.min.z && pos[k + 2] + o.z < box.max.z)) continue;
     for (const k of t) ctx.push(pos[k] + o.x, pos[k + 1] + o.y, pos[k + 2] + o.z);
-    if (self && opts.shadows && !quiet[index[i]] && mat[index[i]] !== M.LAMP) for (const k of t) own.push(pos[k], pos[k + 1], pos[k + 2]);
   }
-  const setup: BakeSetup = { ctx: new Float32Array(ctx), own: opts.shadows ? new Float32Array(own) : null, pos, nor, lamps: lampPositions(), rays: opts.rays, maxDist: R };
+  const setup: BakeSetup = { ctx: new Float32Array(ctx), pos, nor, rays: opts.rays, maxDist: R };
 
   const out = new Uint8Array(n * 4), chunk = 2500;
   let next = 0, done = 0;
-  const crew = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+  const crew = Math.max(1, Math.min(12, (navigator.hardwareConcurrency || 4) - 1));
   await Promise.all(Array.from({ length: crew }, () => new Promise<void>((res, rej) => {
     const w = new Worker(new URL('./bake.worker.ts', import.meta.url), { type: 'module' });
     const give = () => {
@@ -85,5 +81,5 @@ export async function bakeLight(geo: THREE.BufferGeometry, offsets: THREE.Vector
     give();
   })));
   put(out);
-  cachePut(key, opts.label, out);
+  cachePut(key, `${BAKE_VERSION}-${opts.label}-`, out);
 }

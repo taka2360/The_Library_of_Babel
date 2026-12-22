@@ -1,10 +1,15 @@
 import * as THREE from 'three';
 import {
-  EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode,
+  EffectComposer, RenderPass, EffectPass, BloomEffect,
   SMAAEffect, VignetteEffect, NoiseEffect, ChromaticAberrationEffect, BlendFunction,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { AirEffect } from './airEffect';
+import { FogPass, type Shared } from './fog';
+import { BRIGHTNESS, GradeEffect } from './grade';
+import { TaaPass } from './taa';
+import type { FloorMirror } from './mirror';
+import type { PropShadows } from './propShadow';
 
 export type Quality = 'low' | 'medium' | 'high' | 'ultra';
 
@@ -20,26 +25,30 @@ export class Post {
   private fxPass: EffectPass;
   private aaPass: EffectPass;
   private extraPass: EffectPass | null = null;
+  /** 空気に散る光と霧 */ readonly fog: FogPass;
+  /** 時間方向の平均 */ readonly taa: TaaPass;
+  readonly grade = new GradeEffect();
   quality: Quality = 'medium';
-  private maxSamples = 0;
   fx: FxToggles = { grain: false, vignette: false, chroma: false };
 
-  constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, noise: THREE.Data3DTexture) {
+  constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, noise: THREE.Data3DTexture, private shared: Shared, readonly mirror: FloorMirror, private propShadows: PropShadows) {
     this.air = new AirEffect(noise);
     this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType });
     this.composer.addPass(new RenderPass(scene, camera));
     this.ao = new N8AOPostPass(scene, camera, innerWidth, innerHeight);
     Object.assign(this.ao.configuration, {
-      aoRadius: 0.6, distanceFalloff: 0.6, intensity: 2.2, gammaCorrection: false,
+      aoRadius: 0.45, distanceFalloff: 0.5, intensity: 1.9, gammaCorrection: false,
       aoSamples: 12, denoiseSamples: 6, denoiseRadius: 8, halfRes: true, color: new THREE.Color(0, 0, 0),
     });
     this.composer.addPass(this.ao);
-    this.bloom = new BloomEffect({ intensity: 0.55, luminanceThreshold: 0.9, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.7 });
-    const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-    this.fxPass = new EffectPass(camera, this.air, this.bloom, tone);
+    this.fog = new FogPass(camera, shared);
+    this.composer.addPass(this.fog);
+    this.taa = new TaaPass(camera);
+    this.composer.addPass(this.taa);
+    this.bloom = new BloomEffect({ intensity: 0.5, luminanceThreshold: 0.55, luminanceSmoothing: 0.5, mipmapBlur: true, radius: 0.78, levels: 8 });
+    this.fxPass = new EffectPass(camera, this.air, this.bloom, this.grade);
     this.composer.addPass(this.fxPass);
     this.aaPass = new EffectPass(camera, new SMAAEffect());
-    this.maxSamples = (renderer.capabilities as any).maxSamples ?? 0;
     this.composer.addPass(this.aaPass);
     this.setQuality('medium');
   }
@@ -70,11 +79,18 @@ export class Post {
     this.ao.enabled = q !== 'low';
     this.ao.configuration.halfRes = q !== 'ultra';
     this.ao.configuration.aoSamples = q === 'ultra' ? 16 : q === 'high' ? 10 : 8;
-    // 高画質以上は MSAA。細い本の縁や手すりのちらつきを抑える。
-    // 陰影は画素ごとに 1 回なのでコストは小さい（帯域ぶんだけ）。MSAA のときは SMAA を外す
-    const msaa = (q === 'high' || q === 'ultra') ? Math.min(4, this.maxSamples) : 0;
-    if (this.composer.multisampling !== msaa) this.composer.multisampling = msaa;
-    this.aaPass.enabled = msaa === 0;
+    // 中画質以上は、時間方向の平均で縁も影もなめらかにする。低画質は、1 枚の絵の中だけで縁をならす
+    this.taa.enabled = q !== 'low';
+    this.aaPass.enabled = q === 'low';
+    this.fog.simple = q === 'low';
+    this.grade.uniforms.get('uGain')!.value = BRIGHTNESS * (q === 'low' ? 0.94 : 1); // 低画質は隅の陰を足さないぶん、明るく出る
+    this.propShadows.resize({ low: 0, medium: 256, high: 448, ultra: 640 }[q]);
+    this.mirror.scale = q === 'ultra' ? 0.75 : q === 'high' ? 0.5 : 0;
+    this.mirror.uniforms.uMirrorQ.value.z = q === 'ultra' ? 10 : 6;
+    this.fog.u.uSteps.value = q === 'medium' ? 12 : q === 'high' ? 18 : 26;
+    // 影: 本数（自室の灯り・よその灯り）と、半影の幅を求めるか
+    const k = this.fog.u.uShadowQ.value as THREE.Vector4;
+    k.y = { low: 1, medium: 6, high: 12, ultra: 20 }[q]; k.z = { low: 1, medium: 2, high: 4, ultra: 6 }[q]; k.w = q === 'low' ? 0 : 1;
     this.updateScreenPass();
     this.resize();
   }
@@ -96,7 +112,24 @@ export class Post {
     this.composer.setSize(innerWidth, innerHeight, false);
   }
 
-  render(dt: number) { this.composer.render(dt); }
+  render(dt: number) {
+    const t = this.taa;
+    if (!t.enabled) { this.fog.u.uGrain.value = 0; this.reflect(); this.composer.render(dt); return; }
+    t.begin();
+    this.fog.u.uGrain.value = t.frame % 64;
+    this.reflect();
+    this.composer.render(dt);
+    t.end();
+  }
+
+  /** 床に映るものを描く。ぼけて映るので、影の本数と細かな凹凸は省く */
+  private reflect() {
+    if (!this.mirror.on) return;
+    const s = this.composer.inputBuffer, u = this.shared, q = u.uShadowQ.value as THREE.Vector4, y = q.y, z = q.z, w = q.w, d = u.uDetail.value;
+    q.y = 3; q.z = 1; q.w = 0; u.uDetail.value = 0;
+    this.mirror.render(this.renderer, this.scene, this.camera, s.width, s.height);
+    q.y = y; q.z = z; q.w = w; u.uDetail.value = d;
+  }
 
   /** 描き始める前に、シェーダーを用意する。描く先（浮動小数の画面外）を合わせないと、別のシェーダーとして作り直しになる */
   async warmUp(objects: THREE.Object3D[]) {

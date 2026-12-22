@@ -15,7 +15,7 @@ export const P = 2 * A + HALL_L;            // X ピッチ 11.2
 export const D = 8.9;                       // Z ピッチ（隣の回廊）
 
 export const SHAFT_A = 1.3;                 // 換気孔: 中心→辺
-export const RAIL_H = 1.0;
+export const RAIL_H = 0.58;                 // 原作の「とても低い手すり」。膝の少し上まで
 
 export const SHELF_DEPTH = 0.36;
 export const SHELF_INNER_W = 1.5;           // 本が並ぶ幅
@@ -23,6 +23,8 @@ export const SHELF_LEVELS = 5;
 export const SHELF_BASE = 0.1;
 export const SHELF_PITCH = 0.48;
 export const BOOKS_PER_SHELF = 32;
+export const BOOK_H = 0.335;                // どの本も同じ判型
+export const BOOK_D = 0.23;
 
 // 螺旋階段（ホール中央）
 export const STAIR_X = A + HALL_L / 2;      // 5.6
@@ -51,6 +53,7 @@ export const ALL_SIDES = [0, 60, 120, 180, 240, 300].map((d) => (d * Math.PI) / 
 export const LAMP_LOCAL_X = 0.98;    // 壁に沿った位置
 export const LAMP_INSET = 0.42;      // 壁からの張り出し
 export const LAMP_Y = 2.02;          // 果実の中心高さ
+export const LAMP_R = 0.085;         // 果実は球
 export const LAMP_WALLS = [60, 240].map((d) => (d * Math.PI) / 180);
 
 export function lampPositions(): [number, number, number][] {

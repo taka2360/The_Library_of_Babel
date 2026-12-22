@@ -108,15 +108,16 @@ void probe(vec3 p, vec3 fn, bool cut, bool sh, float e) {
 export const hiveSurfaces = /* glsl */ `
 // 革装丁の色（歩く画面と同じ系統）
 vec3 leather(float h) {
-  float k = floor(h * 8.0);
-  if (k < 1.0) return vec3(0.33, 0.065, 0.045);
-  if (k < 2.0) return vec3(0.42, 0.26, 0.09);
-  if (k < 3.0) return vec3(0.17, 0.19, 0.08);
-  if (k < 4.0) return vec3(0.05, 0.16, 0.10);
-  if (k < 5.0) return vec3(0.08, 0.11, 0.20);
-  if (k < 6.0) return vec3(0.055, 0.045, 0.04);
-  if (k < 7.0) return vec3(0.55, 0.47, 0.34);
-  return vec3(0.28, 0.15, 0.075);
+  float k = floor(h * 11.0);
+  if (k < 1.0) return vec3(0.21, 0.080, 0.055);
+  if (k < 2.0) return vec3(0.30, 0.195, 0.105);
+  if (k < 3.0) return vec3(0.155, 0.135, 0.085);
+  if (k < 4.0) return vec3(0.095, 0.100, 0.075);
+  if (k < 5.0) return vec3(0.125, 0.115, 0.110);
+  if (k < 6.0) return vec3(0.075, 0.060, 0.050);
+  if (k < 7.0) return vec3(0.47, 0.385, 0.27);
+  if (k < 8.0) return vec3(0.25, 0.150, 0.088);
+  return vec3(0.205, 0.122, 0.074);
 }
 
 struct Surf { vec3 alb; float spec; float gloss; vec3 tint; };
@@ -129,29 +130,25 @@ Surf surface(vec3 p, vec3 n, float mat, float id, vec3 uv, float fp) {
   float hx = sdHex(q, 0.0);
   float fine = 1.0 - smoothstep(0.01, 0.05, fp);
   if (mat < 0.5) {
-    if (n.y > 0.6) { // 床: 磨いた石の市松と、真鍮の象嵌
-      vec2 t = p.xz / 0.62; vec2 c = floor(t), fr = fract(t);
-      float gw = 0.02 + fp / 0.62;
-      float grout = smoothstep(0.0, gw, fr.x) * smoothstep(1.0, 1.0 - gw, fr.x) * smoothstep(0.0, gw, fr.y) * smoothstep(1.0, 1.0 - gw, fr.y);
-      float tv = h21(c + 0.37);
-      vec3 a = mix(vec3(0.115, 0.098, 0.083), vec3(0.205, 0.178, 0.145), mod(c.x + c.y, 2.0)) * (0.72 + 0.55 * tv);
-      float vein = smoothstep(0.08, 0.0, abs(vnoise(p.xz * 2.3 + tv * 31.0) - 0.5)) * 0.35;
-      a = mix(a, a * 1.7 + 0.03, vein * fine);
-      a *= mix(0.45, 1.0, grout);
-      if (hx < A_) { // 室の縁取り: 濃い赤の石の帯と、真鍮の線
-        a = mix(a, vec3(0.085, 0.022, 0.018), smoothstep(0.02, 0.0, abs(hx - 2.96) - 0.17));
-        float w = max(0.018, fp * 0.7);
-        float br = max(smoothstep(w + fp, w - fp * 0.2, abs(hx - 2.76)), smoothstep(w + fp, w - fp * 0.2, abs(hx - 3.16)));
-        br = max(br, smoothstep(w + fp, w - fp * 0.2, abs(hx - 1.62))) * min(1.0, 0.03 / w);
-        a = mix(a, vec3(0.62, 0.42, 0.16), br); s.tint = mix(vec3(1.0), vec3(1.0, 0.75, 0.4), br);
+    if (n.y > 0.6) { // 床: 一種類の磨いた石。室では、換気孔を囲む六角の輪に敷く（歩く画面と同じ割り）
+      float e, tv;
+      if (hx < A_) {
+        float an = atan(q.y, q.x), sec = floor(an / 1.0471976 + 0.5), da = an - sec * 1.0471976;
+        float c = (hx - 1.435) / 0.433, ring = clamp(floor(c), 0.0, 4.0), m = c - ring, hw = hx * 0.5773503, k = 2.0 + floor(ring * 0.75);
+        float u = (length(q) * sin(da) / hw * 0.5 + 0.5) * k + (ring == 1.0 ? 0.5 : 0.0), fr = fract(u);
+        e = min(min(m, 1.0 - m) * 0.433, min(min(fr, 1.0 - fr) * 2.0 * hw / k, (0.5235988 - abs(da)) * length(q)));
+        tv = h21(vec2(sec * 7.0 + ring, floor(u) + ring * 11.0));
+      } else {
+        float z = (p.z + 1.8) / 0.6, r = floor(z), x = p.x + 0.5 * mod(r, 2.0), m = z - r, fr = fract(x);
+        e = min(min(m, 1.0 - m) * 0.6, min(fr, 1.0 - fr)); tv = h21(vec2(floor(x), r));
       }
-      s.alb = a; s.spec = 0.55 * grout; s.gloss = 90.0;
+      float grout = smoothstep(0.0, 0.006 + fp, e);
+      vec3 a = vec3(0.150, 0.130, 0.107) * (0.74 + 0.5 * tv);
+      a = mix(a, a * 1.5 + 0.02, smoothstep(0.08, 0.0, abs(vnoise(p.xz * 2.3 + tv * 31.0) - 0.5)) * 0.3 * fine);
+      s.alb = a * mix(0.5, 1.0, grout); s.spec = 0.55 * grout; s.gloss = 90.0;
       return s;
     }
-    if (n.y < -0.6) { // 格天井
-      float rib = min(abs(fract(q.x / 0.9 + 0.5) - 0.5), abs(fract(q.y / 0.9 + 0.5) - 0.5)) * 0.9;
-      s.alb = mix(vec3(0.17, 0.12, 0.08), vec3(0.10, 0.075, 0.055), smoothstep(0.05, 0.08, rib)); return s;
-    }
+    if (n.y < -0.6) { s.alb = vec3(0.155, 0.137, 0.113) * (0.85 + 0.3 * vnoise(p.xz * 1.7)); return s; } // 天井: 煤けた漆喰
     if (l.y > CEIL_ - 0.02 || hx < SHAFT + 0.2) { // スラブの小口: 石に真鍮の帯
       float bnd = smoothstep(0.03 + fp, 0.02, abs(l.y - 2.8)) * min(1.0, 0.05 / (fp + 0.02));
       s.alb = mix(vec3(0.26, 0.235, 0.20) * (0.8 + 0.35 * vnoise(p.xz * 5.0 + p.y * 7.0)), vec3(0.60, 0.40, 0.15), bnd);

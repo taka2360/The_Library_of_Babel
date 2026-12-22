@@ -121,10 +121,10 @@ float sdShelf(vec3 l, vec2 c, float phi, float seed, bool wantMat) {
   for (int j = -1; j <= 1; j++) {
     float id = clamp(bi + float(j), 0.0, NBOOK - 1.0);
     float hb = h31(vec3(id, lv * 7.0 + phi * 3.0, seed));
-    float hgt = 0.27 + 0.13 * hb;
-    float dep = 0.2 + 0.08 * fract(hb * 13.7);
+    float hgt = 0.335;
+    float dep = 0.23;
     float uc = -SHIW + (id + 0.5) * BOOKW;
-    float front = SHD - 0.02 - 0.025 * fract(hb * 41.3);
+    float front = SHD - 0.02 - 0.012 * fract(hb * 41.3);
     float db = sdBox3(s - vec3(uc, base + hgt * 0.5, front - dep * 0.5), vec3(BOOKW * 0.5 - 0.0025, hgt * 0.5, dep * 0.5) - 0.003) - 0.003;
     if (db < books) { books = db; bid = id + lv * 32.0 + phi * 100.0; bu = vec3((u - uc) / BOOKW + 0.5, (v - base) / hgt, (front - w) / dep); }
   }
@@ -138,22 +138,21 @@ float sdRail(vec3 l, vec2 c) {
   vec2 q = l.xz - c;
   float e = sdHex(q, SHAFT + 0.05);
   float top = length(vec2(e, l.y - RAILH)) - 0.032;
-  float mid = length(vec2(e, l.y - RAILH + 0.11)) - 0.012;
   float low = length(vec2(e, l.y - 0.2)) - 0.014;
   float a = atan(q.y, q.x);
-  float sec = TAU / 48.0;
+  float sec = TAU / 60.0;
   float ak = (floor(a / sec) + 0.5) * sec;
   float dl = mod(ak + PI / 6.0, PI / 3.0) - PI / 6.0;
   vec2 bc = vec2(cos(ak), sin(ak)) * (SHAFT + 0.05) / cos(dl);
   // 手すり子は中ほどがふくらむ
-  float bal = max(length(q - bc) - 0.010 - 0.008 * smoothstep(0.22, 0.0, abs(l.y - 0.55)), max(0.1 - l.y, l.y - RAILH));
+  float bal = max(length(q - bc) - 0.010 - 0.008 * smoothstep(0.22, 0.0, abs(l.y - RAILH * 0.5 - 0.07)), max(0.1 - l.y, l.y - RAILH));
   // 角の親柱と、その頭の玉
   float ap = (floor(a / (PI / 3.0)) + 0.5) * (PI / 3.0);
   vec2 pc = vec2(cos(ap), sin(ap)) * (SHAFT + 0.05) / 0.8660254;
   float rp = length(q - pc);
   float post = max(rp - 0.034, max(0.1 - l.y, l.y - RAILH - 0.05));
   post = min(post, length(vec2(rp, l.y - RAILH - 0.095)) - 0.052);
-  return min(min(min(top, mid), low), min(bal, post));
+  return min(min(top, low), min(bal, post));
 }
 
 float sdStair(vec3 l) {
@@ -196,10 +195,7 @@ float sdOrder(vec3 l, vec2 c) {
 }
 
 float sdLamp(vec3 p, vec3 c) {
-  vec3 r = vec3(0.085, 0.11, 0.085);
-  vec3 q = p - c;
-  float k0 = length(q / r), k1 = length(q / (r * r));
-  return k0 * (k0 - 1.0) / max(k1, 1e-5);
+  return length(p - c) - 0.085;
 }
 
 // 現在地に立つ人影。右手に灯りを差し出している

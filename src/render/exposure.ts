@@ -5,8 +5,8 @@ import type { LampField } from '../world/lamps';
 // 近くのランプの明るさから計算するので、画面の読み戻しはしない。
 
 /** 明るさの差をどれだけ埋めるか（1 なら完全に打ち消す） */
-const STRENGTH = 0.42;
-const MIN = 0.92, MAX = 3.6;
+const STRENGTH = 0.60;
+const MIN = 0.92, MAX = 4.2;
 /** 慣れにかかる時間（秒）: 暗がりへ / 明るいほうへ */
 const TO_DARK = 4.2, TO_LIGHT = 0.7;
 
@@ -21,7 +21,7 @@ export class Eye {
     const own = room(0), prev = room(-1), next = room(1);
     const near = own + (prev + next) * 0.04;
     const across = x > 0 ? next : prev;
-    const hall = (own + across) * 0.16;
+    const hall = (own + across) * 0.13;
     const w = onStair ? 1 : ss(A - 0.8, A + 0.8, Math.abs(x));
     let e = near + (hall - near) * w;
     // 横通路はさらに暗い

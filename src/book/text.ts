@@ -1,4 +1,5 @@
-import { ALPHABET, BOOK_PAGES, PAGE_LINES, LINE_CHARS, mulberry32 } from '../world/layout';
+import { ALPHABET, BOOK_PAGES, PAGE_LINES, LINE_CHARS } from '../world/layout';
+import { mulberry32 } from '../util/random';
 
 /** 座標は 10 進の文字列でも持てる（検索で見つかる本は、桁数が数十万の座標にある） */
 export interface BookId { q: number | string; r: number | string; z: number | string; wall: number; shelf: number; vol: number }

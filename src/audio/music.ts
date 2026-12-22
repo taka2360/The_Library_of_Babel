@@ -1,4 +1,4 @@
-import { hash01, mulberry32 } from '../world/layout';
+import { hash01, mulberry32 } from '../util/random';
 import { airAt } from '../world/anomaly/air';
 import { Emitter, Listener, Spot, distanceTo } from './spatial';
 

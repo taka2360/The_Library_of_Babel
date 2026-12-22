@@ -2,9 +2,9 @@ import { Slot, coin, hsv, hue, int, lum, oneOf, real, RGB } from './core';
 import type { CellState } from './state';
 
 // 棚の異変。640 冊の数も中身も変えず、背表紙の色と、棚からの出入りだけを変える。
-// 模様は libraryMaterial.ts の spinePattern / bookPush が、壁・段・巻の番号から計算する。
+// 模様は render/library/ の spinePattern（book.glsl.ts）と bookPush（vert.glsl.ts）が、壁・段・巻の番号から計算する。
 
-/** 模様の番号（libraryMaterial.ts の spinePattern と一致させる） */
+/** 模様の番号（book.glsl.ts の spinePattern と一致させる） */
 export const PATTERN = { NONE: 0, ONE: 1, SOME: 2, STRIPE: 3, ROWS: 4, ACROSS: 5, DOWN: 6, CHECK: 7, DIAGONAL: 8, DISC: 9, RING: 10, WALL: 11, PATCHES: 12, HEXAGON: 13, WAVE: 14, COLUMN: 15, CROSS: 16 } as const;
 /** 本の出入りの番号（bookPush と一致させる） */
 export const PUSH = { NONE: 0, ONE: 1, SOME: 2, WAVE: 3, ROW: 4, EVERY: 5, DIAGONAL: 6, DISC: 7, COLUMN: 8 } as const;

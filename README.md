@@ -35,9 +35,13 @@ WASD 移動 · Space 跳ぶ（手すり際では飛び降りる、落ちてい�
 
 Vite + TypeScript + three.js。外部の画像・音声ファイルは使わず、ジオメトリ・質感・音はすべて手続き生成。
 
+- `src/main.ts` / `src/app/` — 部品を作ってつなぎ、毎フレーム動かす。歩く・読む・探すの切り替え（`session.ts`）、場所の保存と共有（`place.ts`）、本と検索と立体図の行き来（`books.ts`）、霧と露出（`atmosphere.ts`）など、ひとまとまりの仕事は `app/` に分けてある
+- `src/render/libraryMaterial.ts` / `src/render/library/` — 館内の材質。シェーダーは本・床・光・映り込みなどの断片に分けてあり、`libraryMaterial.ts` が順につなぐ
+- `src/map/MapView.ts` / `Map3D.ts` — 立体図。`Map3D.ts` と `layers/` が像を、`hud/` が注記を描く。縮尺は `zoom.ts`、操作は `mapInput.ts`
+- `src/util/` — 数と乱数の小道具
 - `src/world/anomaly/` — 室ごとの光・空気・異変を座標から決める（下記）
 - `src/world/form.ts` — 造形の道具。面取りした箱・繰形・轆轤挽き・管・框組みの扉など。建物も小物もこれで作る
-- `src/world/cell.ts` / `cellFine.ts` — 1 室ぶんの建物。近・中・遠の形と、いま居る室と隣だけに使う至近用の形（画質「低」では使わない）。輪郭を変えるときは両方を直す。床の敷石の割りだけは形ではなく、`src/render/libraryMaterial.ts` の `slabs` が描く（立体図の `src/map/layers/hiveShade.glsl.ts` にも同じ割りがある）
+- `src/world/cell.ts` / `cellFine.ts` — 1 室ぶんの建物。近・中・遠の形と、いま居る室と隣だけに使う至近用の形（画質「低」では使わない）。輪郭を変えるときは両方を直す。床の敷石の割りだけは形ではなく、`src/render/library/floor.glsl.ts` の `slabs` が描く（立体図の `src/map/layers/hiveShade.glsl.ts` にも同じ割りがある）
 - `src/render/textures.ts` — 木・革・漆喰・石・金属・布・大理石の質感と、背表紙の箔押しの型を、起動時に GPU で描く
 - `src/render/bake.ts` / `bake.worker.ts` — 隅の陰と、いちばん開けている向きを、起動時に並列で焼く。結果はブラウザに保存され、形を変えると自動で焼き直される
 - `src/render/gi.ts` / `gi.worker.ts` — 壁や本で跳ね返った光。格子点から光線を飛ばして 4 回の跳ね返りまで焼き、灯りごとに分けて持つので、灯りの色や明るさが変わっても追いかける。材質の色を変えたら、先頭の `ALBEDO` も合わせる
@@ -50,7 +54,7 @@ Vite + TypeScript + three.js。外部の画像・音声ファイルは使わず�
 
 - `src/player/controls.ts` / `leap.ts` — 歩く動きと、跳ぶ・飛び降りる・つかまる動き。落ちる速さの上限は、階の縁が明滅して見えないように抑えてある
 - `src/ui/touch.ts` — 指での操作。マウスで触れると引っこみ、指で触れるとまた現れる
-- `src/ui/ui.css` — 画面の意匠。色・字・釦などの部品はすべてここ（立体図の注記だけは `src/map/MapView.ts` がキャンバスに描く）
+- `src/ui/ui.css` — 画面の意匠。色・字・釦などの部品はすべてここ（立体図の注記だけは `src/map/hud/` がキャンバスに描く）
 - `src/ui/title.ts` / `hud.ts` / `search.ts`、`src/book/reader.ts` — 題と一時停止・設定、館内の表示、本を探す、本を読む
 - `src/ui/compass.ts` / `floorplan.ts` — 館内の計器（方位の帯、足元の平面図と階の目盛り）
 - `src/world/names.ts` / `src/render/plate.ts` — 室の名・紋章・方角と、それを刻むホールの道標。どれも室の番号から決まる

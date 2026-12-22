@@ -1,4 +1,5 @@
-import { Dice, RGB, Slot, coin, few, hue, int, lerp, lightColor, oneOf, real } from './core';
+import { Dice, RGB, Slot, coin, few, hue, int, lightColor, oneOf, real } from './core';
+import { lerp } from '../../util/math';
 import { NEUTRAL } from './air';
 import type { Volume } from './state';
 

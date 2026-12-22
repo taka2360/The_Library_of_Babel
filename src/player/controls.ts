@@ -3,8 +3,8 @@ import { P, D, H, EYE, PLAYER_R, STAIR_R, STAIR_POST, STAIR_ENTRY } from '../wor
 import { slide, nearestStair, sdf } from './collision';
 import { AutoWalk } from './autowalk';
 import { Leap } from './leap';
+import { TAU } from '../util/math';
 
-const TAU = Math.PI * 2;
 /** 横の視野の下限と、そのために広げてよい縦の視野の上限（度） */
 const MIN_HFOV = 50, MAX_VFOV = 90;
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));

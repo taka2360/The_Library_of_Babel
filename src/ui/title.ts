@@ -148,9 +148,7 @@ export class TitleUI {
     });
     inputs.forEach((inp) => inp.addEventListener('input', () => {
       const k = inp.dataset.k as keyof Settings;
-      if (inp.type === 'checkbox') (s as any)[k] = inp.checked;
-      else if (inp.type === 'radio') (s as any)[k] = inp.value;
-      else (s as any)[k] = parseFloat(inp.value);
+      Object.assign(s, { [k]: inp.type === 'checkbox' ? inp.checked : inp.type === 'radio' ? inp.value : parseFloat(inp.value) });
       this.sync();
       onChange();
     }));

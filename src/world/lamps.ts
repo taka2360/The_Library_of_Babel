@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { P, D, H, lampPositions } from './layout';
 import { cellState, known, LAMP_MIN, CellState } from './anomaly';
-import { clamp } from './anomaly/core';
+import { clamp } from '../util/math';
 import { Happenings } from './anomaly/events';
 import type { Env, Lamp } from './anomaly/state';
 
@@ -33,7 +33,7 @@ vec4 cellRow(int i, int row) { return texelFetch(uCells, ivec2(i, row), 0); }
 vec3 hueOf(vec3 c) { return c * (0.775 / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4)); }
 `;
 
-/** 室ごとの印。何もない室では、シェーダーが表を読まずに済む（libraryMaterial.ts の vFlags） */
+/** 室ごとの印。何もない室では、シェーダーが表を読まずに済む（vert.glsl.ts の vFlags） */
 export const FLAG = { ROOM_GLOW: 1, HALL_GLOW: 2, PASS_GLOW: 4, LOOK: 8, PUSH: 16 } as const;
 /** このどれかがある室は、全部入りのシェーダーで描く */
 export const FULL = FLAG.ROOM_GLOW | FLAG.HALL_GLOW | FLAG.PASS_GLOW | FLAG.LOOK;
@@ -119,7 +119,7 @@ export class LampField {
     while (this.ahead.length && performance.now() < end) { const [dr, dz, dq] = this.ahead.pop()!; if (!known(this.q + dq, this.r + dr, this.z + dz)) cellState(this.q + dq, this.r + dr, this.z + dz); }
   }
 
-  /** 室の見た目を表に書く。並びは libraryMaterial.ts の cellRow の使い方と一致させる */
+  /** 室の見た目を表に書く。並びは render/library/ の cellRow の使い方と一致させる */
   private look(i: number, s: CellState) {
     const put = (row: number, a: number, b: number, c: number, d: number) => { const o = (row * this.W + i) * 4; this.C[o] = a; this.C[o + 1] = b; this.C[o + 2] = c; this.C[o + 3] = d; };
     const f = s.floor, p = s.spines, u = s.push;

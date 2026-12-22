@@ -1,4 +1,5 @@
 import { spineTitle, BookId } from '../book/text';
+import { far } from '../world/far';
 import { axes, bearing, hexPath, regionName, roomName, sigil } from '../world/names';
 import { Compass, type Mark } from './compass';
 import { FloorPlan, type PlanView } from './floorplan';
@@ -22,7 +23,7 @@ export interface HudState extends PlanView {
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const GAUGES = ['灯り', '霞', '湿り'];
-const KEYS: [string, string][] = [['E', '読む'], ['F', '探す'], ['M', '立体図'], ['Space', '跳ぶ'], ['R', '歩き続ける'], ['H', '表示']];
+const KEYS: [string, string][] = [['E', '読む'], ['F', '探す'], ['M', '立体図'], ['G', '別の室へ'], ['Space', '跳ぶ'], ['R', '歩き続ける'], ['H', '表示']];
 const FINGERS: [string, string][] = [['左', '倒して歩く'], ['右', 'なぞって見回す'], ['本', '叩いて読む']];
 
 export class Hud {
@@ -95,15 +96,15 @@ export class Hud {
   }
 
   private place(q: number, r: number, z: number) {
-    const key = `${q},${r},${z}`;
+    const key = `${q},${r},${z},${far()?.id ?? ''}`;
     if (key === this.room) return;
     const from = this.room.split(',').map(Number), jumped = Math.abs(from[0] - q) + Math.abs(from[1] - r) + Math.abs(from[2] - z) > 2;
     this.room = key;
     this.plan.visit(q, r, z);
     const n = roomName(q, r, z), g = regionName(q, r, z);
-    // 請求記号: 方角の頭文字とローマ数字。中心の軸は O
+    // 請求記号（書き方は names.ts）。中心の軸は O
     const ax = axes(q, r, z), long = ax.reduce((a, x) => a + x.num.length, 0) > 22;
-    const cells = ax.map((a, i) => `<div${a.sign ? '' : ' class="nil"'}><b>${a.sign ? `<i>${a.en[0]}</i>${a.num}` : 'O'}</b><span>${a.sign ? a.en : ['Meridian', 'Gallery', 'Floor'][i]}</span></div>`).join('');
+    const cells = ax.map((a, i) => `<div${a.sign ? '' : ' class="nil"'}><b>${a.sign ? `<i>${a.en[0]}</i>${a.num}` : 'O'}</b><span>${a.sign ? a.en : ['Meridian', 'Gallery', 'Floor'][i]}${a.digits ? ` · ${a.digits.toLocaleString('en-US')} digits` : ''}</span></div>`).join('');
     const m = n.en.match(/^(Hexagon of|The)\s+(.*)$/);
     // 書き直すことで、紋章が彫られる動きも、名の現れる動きも、はじめからになる
     this.loc.innerHTML = `<svg class="sigil" viewBox="-1.06 -1.06 2.12 2.12" aria-hidden="true"><path class="rim" pathLength="100" d="${hexPath(1)}"/><path class="rim2" d="${hexPath(0.91)}"/><path class="cut" d="${sigil(q, r, z)}"/></svg>
@@ -128,6 +129,9 @@ export class Hud {
       this.zone.classList.remove('on'); void this.zone.offsetWidth; this.zone.classList.add('on');
     }, first ? 900 : 200);
   }
+
+  /** 歩かずに別の室へ着いた: 同じ区域の名をさっき出していても、もう一度出す */
+  arrive() { this.region = this.pendingZone = ''; this.zoneAt.clear(); }
 
   notice(text: string, sec = 2.6, key = '') {
     this.note.textContent = text;

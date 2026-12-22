@@ -1,6 +1,7 @@
 import { BookId, spineTitle, localIndex, PAGE_CHARS, BOOK_PAGES } from './text';
 import { ALPHABET, LINE_CHARS, PAGE_LINES } from '../world/layout';
 import { bookText } from './library';
+import { trueRoom } from '../world/far';
 import { preparePaper, preparePaperIdly } from '../ui/paper';
 import { bookplate, bookRoom, bookSpot } from '../ui/bookplate';
 
@@ -72,7 +73,7 @@ export class Reader {
     this.el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
       const a = b.dataset.a;
       if (a === 'close') this.close();
-      else if (a === 'share') this.onShare?.().then((ok) => this.flash(ok ? 'この頁の URL をコピーしました' : 'コピーできませんでした'));
+      else if (a === 'share') this.onShare?.().then((ok) => this.flash(ok ? 'この頁の URL をコピーしました' : 'URL をコピーできませんでした'));
       else this.step(a === 'next' ? 1 : -1);
     }));
     this.fingers(q('.tome'));
@@ -146,7 +147,7 @@ export class Reader {
     this.spread();
     const tk = ++this.token;
     this.scramble(tk);
-    bookText({ q: String(b.q), r: String(b.r), z: String(b.z), local: localIndex(b) }).then((t) => {
+    bookText({ ...trueRoom(b, b.far), local: localIndex(b) }).then((t) => {
       if (tk !== this.token || !this.book) return;
       this.text = t;
       this.settle = performance.now();

@@ -1,4 +1,4 @@
-import { type BookId, shortCoord, spineTitle } from '../book/text';
+import { type BookId, spineTitle } from '../book/text';
 import { SHELF_WALLS } from '../world/layout';
 import { hash01 } from '../util/random';
 import { bearing, hexPath, roman, roomName, sigil } from '../world/names';
@@ -9,23 +9,14 @@ import { bearing, hexPath, roman, roomName, sigil } from '../world/names';
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const f = (v: number) => v.toFixed(1);
 
-/** 歩いて行ける室なら番号を、桁の多すぎる室なら null を返す */
-function near(b: BookId): [number, number, number] | null {
-  const v = [b.q, b.r, b.z].map(Number) as [number, number, number];
-  return v.every((x) => Math.abs(x) <= 2e9) ? v : null;
-}
-/** 室の名と請求記号。桁の多すぎる室には名がなく、番号も途中を略す */
+/** 室の名と請求記号 */
 export function bookRoom(b: BookId): { name: string; mark: string } {
-  const n = near(b);
-  if (n) return { name: roomName(...n).en, mark: bearing(...n) || 'O' };
-  const ax = ([[b.r, 'EW'], [b.q, 'SN'], [b.z, 'AB']] as const).map(([v, w]) => { const s = String(v); return s === '0' ? 'O' : `${w[s.startsWith('-') ? 1 : 0]}·${shortCoord(v).replace(/[-−]/, '').replace(/（.*/, '')}`; });
-  return { name: 'A Hexagon Beyond Reckoning', mark: ax.join('  ') };
+  return { name: roomName(b.q, b.r, b.z).en, mark: bearing(b.q, b.r, b.z, b.far) || 'O' };
 }
 export const bookSpot = (b: BookId) => `Wall ${roman(b.wall + 1)} · Shelf ${roman(b.shelf + 1)} · Volume ${roman(b.vol + 1)}`;
 
 /** 換気孔の版画（中心が原点、外の半径 118） */
 function engraving(b: BookId): string {
-  const n = near(b), key = n ?? [b.q, b.r, b.z].map((v) => { let h = 7; for (const ch of String(v).slice(0, 400)) h = (h * 31 + ch.charCodeAt(0)) | 0; return h; }) as [number, number, number];
   const at = (deg: number, r: number) => [Math.cos((deg * Math.PI) / 180) * r, Math.sin((deg * Math.PI) / 180) * r];
   const lit = Math.round((SHELF_WALLS[b.wall] * 180) / Math.PI);
   let thin = '', rings = '', red = '', hatch = '';
@@ -50,7 +41,7 @@ function engraving(b: BookId): string {
     }
   }
   return `<g fill="none" stroke="currentColor"><g>${rings}</g><path d="${thin}" stroke-width=".8"/><path d="${hatch}" stroke-width=".85"/><path class="red" d="${red}" stroke-width="1.7"/>
-    <path d="${hexPath(1)}" transform="scale(45)" class="heart" stroke-width="1.6" vector-effect="non-scaling-stroke"/><path d="${sigil(...key)}" transform="scale(41)" stroke-width="1.5" stroke-linecap="round" vector-effect="non-scaling-stroke"/></g>`;
+    <path d="${hexPath(1)}" transform="scale(45)" class="heart" stroke-width="1.6" vector-effect="non-scaling-stroke"/><path d="${sigil(b.q, b.r, b.z)}" transform="scale(41)" stroke-width="1.5" stroke-linecap="round" vector-effect="non-scaling-stroke"/></g>`;
 }
 
 const W = 400, H = 560;
@@ -62,7 +53,7 @@ const line = (t: string, y: number, size: number, gap: number, cls = '', max = 3
 const rule = (y: number) => `<path d="M70 ${y}H182M218 ${y}H330" stroke-width=".9"/><path d="${hexPath(1)}" transform="translate(200 ${y}) scale(6)" stroke-width="1.1" vector-effect="non-scaling-stroke"/><path d="M190 ${y}H186M210 ${y}H214" stroke-width="2.4"/>`;
 
 export function bookplate(b: BookId): string {
-  const { name, mark } = bookRoom(b), m = name.match(/^(Hexagon of|The|A)\s+(.*)$/);
+  const { name, mark } = bookRoom(b), m = name.match(/^(Hexagon of|The)\s+(.*)$/);
   let corners = '';
   for (const x of [29, W - 29]) for (const y of [29, H - 29]) corners += `<path d="${hexPath(1)}" transform="translate(${x} ${y}) scale(8)" stroke-width="1.2" vector-effect="non-scaling-stroke"/><path d="${hexPath(1)}" transform="translate(${x} ${y}) scale(3)" fill="currentColor" stroke="none"/>`;
   return `<svg class="exlibris" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`Ex libris: ${name}, ${bookSpot(b)}`)}">

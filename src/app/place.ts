@@ -1,18 +1,36 @@
+import { BOOKS } from '../world/cell';
 import type { Player } from '../player/controls';
+import { slide } from '../player/collision';
 import { onFloor } from '../player/leap';
-import { clearPlace, loadPlace, loadWalked, readFind, readUrl, saveWalked, savePlace, type BookRef, type FindRef, type Place } from '../state/persist';
+import { clearPlace, DOOR, loadPlace, loadWalked, readFind, readUrl, roomUrl, saveFar, saveWalked, savePlace, type BookRef, type FindRef, type Place, type Pose, type Trip } from '../state/persist';
 import type { TitleUI } from '../ui/title';
-import { A, SHELF_WALLS } from '../world/layout';
+import { far, setFar, type Far } from '../world/far';
+import { A, EYE, PLAYER_R, SHELF_WALLS } from '../world/layout';
 import { placeLine } from '../world/names';
 
 // いる場所の復元と保存、歩いた距離。
 
-const FIRST: Place = { q: 0, r: 0, z: 0, x: -1.2, zz: 1.0, yaw: -0.35, pitch: 0.05 };
+const FIRST: Place = { q: 0, r: 0, z: 0, ...DOOR };
+type Shelfmark = Omit<BookRef, 'page'>;
+
+const spot = (b: Shelfmark) => BOOKS[b.wall * 160 + b.shelf * 32 + b.vol].frame.elements;
+/** (x, zz) に立って、その本を見つめる向き */
+function gaze(b: Shelfmark, x: number, zz: number) {
+  const m = spot(b), dx = m[12] - x, dz = m[14] - zz;
+  return { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(m[13] - EYE, Math.hypot(dx, dz)) };
+}
+/** その本の正面に立つ */
+export function facing(b: Shelfmark): Pose {
+  const m = spot(b), phi = SHELF_WALLS[b.wall], nx = Math.cos(phi), nz = Math.sin(phi), t = -nz * m[12] + nx * m[14];
+  const x = nx * (A - 1.35) - nz * t, zz = nz * (A - 1.35) + nx * t;
+  return { x, zz, ...gaze(b, x, zz) };
+}
 
 export class Whereabouts {
-  /** 共有された URL で受け取った本と検索（館内に入ったら開く） */
+  /** 共有された URL で受け取った本・検索・行き先（館内に入ったら開く） */
   pendingBook: BookRef | null = null;
   pendingFind: FindRef | null = null;
+  pendingTrip: Trip | null = null;
   /** 今回の訪問で、歩いて通った室の数 */
   strolled = 0;
   private walked = loadWalked();
@@ -31,8 +49,10 @@ export class Whereabouts {
     const [x, zz] = away ? onFloor(p.pos.x, p.pos.z) : [p.pos.x, p.pos.z];
     return { q: p.q, r: p.r, z: away ? p.floor : p.z, x, zz, yaw: p.yaw, pitch: p.pitch };
   }
-  set(to: Place) {
+  /** f = 遠い一帯へ移るなら、その原点。前に保存したものと同じなら書き直さない */
+  set(to: Place, f: Far | null = null) {
     const p = this.player;
+    if (f?.id !== far()?.id) { setFar(f); saveFar(f); }
     p.q = to.q; p.r = to.r; p.z = to.z;
     p.onStair = false;
     p.pos.set(to.x, 0, to.zz);
@@ -42,32 +62,39 @@ export class Whereabouts {
     p.auto.stop();
     this.onJump();
   }
+  /** 移った室の小物が分かってから: 重なっていたら脇へどく。b があれば、その本を見つめ直す */
+  settle(b: Shelfmark | null) {
+    const p = this.player, [x, z] = slide(p.pos.x, p.pos.z, 0, 0, PLAYER_R);
+    p.pos.x = x; p.pos.z = z;
+    if (b) { const g = gaze(b, x, z); p.yaw = g.yaw; p.pitch = g.pitch; }
+  }
+  /** いる場所の URL。座標が長すぎて書けないときは null */
+  url() { return roomUrl(this.current(), far(), this.current()); }
   private line(p: Place) { return placeLine(p.q, p.r, p.z); }
 
   /** URL か、前回の場所から始める */
   private restore() {
-    const { place, book } = readUrl(), saved = loadPlace();
-    this.pendingBook = book; this.pendingFind = readFind();
+    const { place, far: f, book, trip } = readUrl(), saved = loadPlace();
+    this.pendingBook = book; this.pendingTrip = trip; this.pendingFind = trip ? null : readFind();
     if (place) {
-      this.set(place);
-      if (book) {
-        // 本の棚の前に立つ
-        const phi = SHELF_WALLS[book.wall];
-        const nx = Math.cos(phi), nz = Math.sin(phi);
-        this.player.pos.set(nx * (A - 1.35), 0, nz * (A - 1.35));
-        this.player.yaw = Math.atan2(-nx, -nz);
-        this.player.pitch = -0.15;
-        this.title.setState(`共有された本　${this.line(place)}　第 ${book.wall + 1} 壁 第 ${book.shelf + 1} 段 第 ${book.vol + 1} 巻`);
-      } else this.title.setState(`共有された場所　${this.line(place)}`);
-    } else if (this.pendingFind) {
-      if (saved) this.set(saved);
+      this.set(place, f);
+      this.title.setState(book ? `共有された本　${this.line(place)}　第 ${book.wall + 1} 壁 第 ${book.shelf + 1} 段 第 ${book.vol + 1} 巻` : `共有された場所　${this.line(place)}`);
+      return;
+    }
+    if (saved) {
+      // 保存してある原点は、書き直さなくてよい
+      setFar(saved.far);
+      this.set(saved.place, saved.far);
+    }
+    if (trip) this.title.setState(trip.book ? '共有された本　入ると、場所を計算して、その室へ移ります' : '共有された場所　入ると、場所を計算して、その室へ移ります');
+    else if (this.pendingFind) {
       const t = this.pendingFind.text;
       this.title.setState(`共有された検索　「${t.length > 40 ? t.slice(0, 40) + '…' : t}」の書かれた本`);
-    } else if (saved) {
-      this.set(saved);
-      this.title.setState('前回の場所から');
-    }
+    } else if (saved) this.title.setState('前回の場所から');
   }
+
+  /** 館内ができたとき（本の位置は、それまで分からない）: 共有された本の前に立つ */
+  built() { if (this.pendingBook) this.set({ ...this.current(), ...facing(this.pendingBook) }, far()); }
 
   home() {
     this.set(FIRST);
@@ -99,7 +126,7 @@ export class Whereabouts {
 
   /** 自動の保存。ready = 館内ができているか、walking = 歩いているか */
   autosave(ready: () => boolean, walking: () => boolean) {
-    const keep = () => { if (ready() && !this.player.onStair) savePlace(this.current()); };
+    const keep = () => { if (ready() && !this.player.onStair) savePlace(this.current(), far()); };
     setInterval(() => { if (ready() && walking()) { this.countWalk(); keep(); } }, 2000);
     addEventListener('beforeunload', () => { this.countWalk(); keep(); });
   }

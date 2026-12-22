@@ -3,11 +3,11 @@ import type { Hit } from '../book/picking';
 import type { Reader } from '../book/reader';
 import type { MapView } from '../map/MapView';
 import type { Player } from '../player/controls';
-import { bookUrl, copyText, findUrl, type BookRef, type FindRef } from '../state/persist';
+import { copyText, findUrl, roomUrl, type BookRef, type FindRef } from '../state/persist';
 import type { Hud } from '../ui/hud';
-import { axisLog, logHypot, type Found, type SearchUI } from '../ui/search';
+import { floorsText, type Found, type SearchUI } from '../ui/search';
 import type { TitleUI } from '../ui/title';
-import { D, H, P } from '../world/layout';
+import { far, trueRoom, way } from '../world/far';
 import type { Session } from './session';
 
 // 本・検索・立体図を開くことと、閉じたときの戻り先。
@@ -29,7 +29,8 @@ export class BookDesk {
     reader.onShare = () => {
       const b = reader.book!;
       if (this.find) return copyText(findUrl({ ...this.find, page: reader.page }));
-      return copyText(bookUrl(Number(b.q), Number(b.r), Number(b.z), { wall: b.wall, shelf: b.shelf, vol: b.vol, page: reader.page }));
+      const url = roomUrl(b, b.far, { wall: b.wall, shelf: b.shelf, vol: b.vol, page: reader.page });
+      return url ? copyText(url) : Promise.resolve(false);
     };
     reader.onClose = () => { audio.thump(0.7); this.find = null; this.back(); };
     search.onOpenBook = (f) => this.openFound(f);
@@ -41,7 +42,7 @@ export class BookDesk {
       map.open();
       map.focusTarget();
     };
-    search.onShare = (f) => copyText(findUrl({ ...f.ref, page: f.page }));
+    search.onShare = (f) => copyText(findUrl({ ...f.ref, page: f.book.page }));
     search.onClose = () => { if (this.searchFromTitle) { session.setMode('walk'); title.show(true); } else session.resume(); };
     // 層が変わるたび、遠くで頁をめくる音
     map.onChapter = () => audio.page(1.2, 0);
@@ -60,16 +61,21 @@ export class BookDesk {
     session.setMode('reading');
     this.find = null;
     this.returnToSearch = false;
-    reader.open({ q: player.q + h.dq, r: player.r + h.dr, z: player.z, wall: h.wall, shelf: h.shelf, vol: h.vol });
+    const f = far(), v = f?.via, book = { q: player.q + h.dq, r: player.r + h.dr, z: player.z, far: f, wall: h.wall, shelf: h.shelf, vol: h.vol };
+    // 探していた本なら、文章のある頁を開く
+    if (v?.kind === 'find' && book.q === f!.at.q && book.r === f!.at.r && book.z === f!.at.z && h.wall === v.wall && h.shelf === v.shelf && h.vol === v.vol) {
+      this.find = v.ref;
+      reader.open(book, v.page, { start: v.start, len: v.len });
+    } else reader.open(book);
     audio.thump(0.5);
     setTimeout(() => audio.page(), 160);
     hud.book(null);
   }
 
   openSearch() {
-    const { player, search, title, session } = this.o;
+    const { search, title, session } = this.o;
     this.searchFromTitle = title.visible;
-    search.from = { q: player.q, r: player.r, z: player.floor };
+    search.from = this.here();
     title.show(false);
     session.setMode('search');
     search.open();
@@ -77,6 +83,7 @@ export class BookDesk {
 
   openMap() {
     const { map, title, audio, session } = this.o;
+    this.reaim();
     title.show(false); session.setMode('map'); map.open(); audio.page();
   }
 
@@ -85,7 +92,7 @@ export class BookDesk {
     const { player, reader, title, audio, session } = this.o;
     title.show(false);
     session.setMode('reading');
-    reader.open({ q: player.q, r: player.r, z: player.z, wall: b.wall, shelf: b.shelf, vol: b.vol }, b.page);
+    reader.open({ q: player.q, r: player.r, z: player.z, far: far(), wall: b.wall, shelf: b.shelf, vol: b.vol }, b.page);
     audio.thump(0.5);
   }
   /** 共有された検索を計算して、本を開く */
@@ -97,23 +104,21 @@ export class BookDesk {
 
   private openFound(f: Found) {
     this.aim(f);
-    const { reader, search, audio, session } = this.o, a = f.res.addr, l = a.local;
+    const { reader, search, audio, session } = this.o, { wall, shelf, vol, page } = f.book;
     this.find = f.ref;
     this.returnToSearch = true;
     search.hide();
     session.setMode('reading');
-    reader.open({ q: a.q, r: a.r, z: a.z, wall: Math.floor(l / 160), shelf: Math.floor((l % 160) / 32), vol: l % 32 }, f.page,
-      f.ref.mode === 'contains' ? { start: f.res.pos, len: f.len } : { start: 0, len: f.len });
+    reader.open({ ...f.room, far: f.far, wall, shelf, vol }, page, f.mark);
     audio.thump(0.5);
   }
 
   /** 見つけた本の方角と遠さを、立体図と方位の帯に伝える */
   private aim(f: Found) {
-    const i = f.res.info;
-    const lx = axisLog(i.dr, P), lz = axisLog(i.dq, D), ly = axisLog(i.dz, H);
-    this.o.map.target = {
-      sx: i.dr.sign, lx, sz: i.dq.sign, lz, sy: i.dz.sign, ly, ld: logHypot([lx, lz, ly]),
-      floorText: i.dz.sign === 0 ? '同じ階' : `${i.dz.sign > 0 ? '上' : '下'}へ 10^${i.dz.log.toFixed(i.dz.log < 10 ? 1 : 0)} 階`,
-    };
+    const w = way(this.here(), f.res.addr);
+    this.o.map.target = Number.isFinite(w.ld) ? { ...w, floorText: floorsText(w) } : null;
   }
+  /** 別の室へ移ったあと、目印を向け直す */
+  reaim() { const { map, search } = this.o; if (map.target && search.found) this.aim(search.found); }
+  private here() { const { q, r, floor } = this.o.player; return trueRoom({ q, r, z: floor }, far()); }
 }

@@ -6,7 +6,7 @@ import { Emblem } from './emblem';
 
 type Pane = 'settings' | 'keys';
 
-export interface TitleActions { enter(): void; search(): void; map(): void; share(): void; home(): void; tick(): void }
+export interface TitleActions { enter(): void; search(): void; map(): void; warp(): void; share(): void; home(): void; tick(): void }
 
 const QUALITY: [QualitySetting, string][] = [['auto', '自動'], ['low', '低'], ['medium', '中'], ['high', '高'], ['ultra', '最高']];
 
@@ -53,7 +53,8 @@ const KEYS = `${FINGERS}<div class="by-keys">
   <h3>読む・探す</h3>
   <dl>${keys(['E', 'クリック'], '見つめている本を手に取る')}
   ${keys(['F'], '文章から本を探す')}
-  ${keys(['M'], '立体図を開く')}</dl>
+  ${keys(['M'], '立体図を開く')}
+  ${keys(['G'], '別の室へ。座標を指すか、くじを引く')}</dl>
   <h3>そのほか</h3>
   <dl>${keys(['Esc'], '一時停止')}
   ${keys(['1', '2', '3', '4'].map((x) => `K${x}`), '画質を切り替える')}
@@ -75,7 +76,7 @@ export class TitleUI {
   constructor(s: Settings, onChange: () => void, private act: TitleActions) {
     this.menu.className = 'menu';
     this.menu.setAttribute('aria-label', '題の画面');
-    const items: [string, string][] = [['enter', '図書館に入る'], ['search', '本を探す'], ['map', '立体図'], ['settings', '設定'], ['keys', '操作'], ['share', 'この場所の URL をコピー'], ['home', 'はじめの六角形へ戻る']];
+    const items: [string, string][] = [['enter', '図書館に入る'], ['search', '本を探す'], ['map', '立体図'], ['warp', '別の室へ'], ['settings', '設定'], ['keys', '操作'], ['share', 'この場所の URL をコピー'], ['home', 'はじめの六角形へ戻る']];
     this.menu.innerHTML = `<p class="state"></p>` + items.map(([a, t], i) =>
       `<button data-a="${a}" style="--i:${i + 1}"${a === 'enter' ? ' class="lead"' : ''}${a === 'settings' || a === 'keys' ? ` aria-expanded="false" aria-controls="pane-${a}"` : ''}>${t}</button>`).join('');
     this.foot.className = 'foot';

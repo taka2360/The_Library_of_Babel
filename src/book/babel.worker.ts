@@ -13,7 +13,7 @@
 // 前後半の入れ替えは桁の入れ替えだけ、25 進との書き直しは 2 桁 ↔ 5 字の置き換えだけで済む。
 
 import { ALPHABET } from '../world/layout';
-import { Big, Signed, add, addSigned, big, cmp, divSmall, inverse, invCbrt20, mul, rebase, scale, shr, sub, trim } from './bignum';
+import { Big, Signed, add, addSigned, cmp, divSmall, inverse, invCbrt20, mul, rebase, scale, shr, sub, trim } from './bignum';
 
 const K = 1_312_000;
 const BPR = 640; // 1 室あたりの冊数
@@ -120,13 +120,19 @@ function rot(x: Big): Big { const o = new Uint16Array(LEN); o.set(x.subarray(LEN
 
 export interface Addr { q: string; r: string; z: string; local: number } // 座標は 10 進の文字列（巨大になりうる）
 
+/** 図書館の端から数えた位置。外なら null */
+function fromEdge(c: Reading, s: string): Big | null {
+  const v = parseDec(s), x = addSigned({ neg: v.neg, mag: rebase(v.mag, DEC, B) }, { neg: false, mag: half }, B);
+  return x.neg || cmp(x.mag, c.side) >= 0 ? null : x.mag;
+}
+/** その逆: 端から数えた位置を、中央から数えた 10 進の座標に */
+function fromCentre(v: Big): Signed {
+  const d = addSigned({ neg: false, mag: v }, { neg: true, mag: half }, B);
+  return { neg: d.neg, mag: rebase(d.mag, B, DEC) };
+}
+
 function addrToIndex(c: Reading, a: Addr): Big | null {
-  /** 図書館の端から数えた位置。外なら null */
-  const at = (s: string) => {
-    const v = parseDec(s), x = addSigned({ neg: v.neg, mag: rebase(v.mag, DEC, B) }, { neg: false, mag: half }, B);
-    return x.neg || cmp(x.mag, c.side) >= 0 ? null : x.mag;
-  };
-  const x = at(a.r), y = at(a.q), z = at(a.z);
+  const x = fromEdge(c, a.r), y = fromEdge(c, a.q), z = fromEdge(c, a.z);
   if (!x || !y || !z) return null;
   const room = add(x, mul(c.side, trim(add(y, mul(c.side, z, B), B)), B), B);
   const I = scale(room, BPR, a.local, B);
@@ -166,18 +172,12 @@ function indexToAddr(c: Reading, s: Seeking, I: Big): { r: Signed; q: Signed; z:
   const z0 = shr(mul(shr(mul(shr(room, 2 * SIDE_EXP - 8), recip, B), PREC), recip, B), PREC + 8);
   const [z, rem] = settle(room, trim(z0), trim(mul(side, side, B)));
   const [y, x] = settle(rem, trim(shr(mul(rem, recip, B), PREC + SIDE_EXP)), side);
-  /** 中央から数えた 10 進の座標 */
-  const from = (v: Big): Signed => { const d = addSigned({ neg: false, mag: v }, { neg: true, mag: half }, B); return { neg: d.neg, mag: rebase(d.mag, B, DEC) }; };
-  return { r: from(x), q: from(y), z: from(z), local };
+  return { r: fromCentre(x), q: fromCentre(y), z: fromCentre(z), local };
 }
-
-/** 符号と log10（巨大でも double で） */
-function logInfo(v: Signed) {
-  const dec = decText({ neg: false, mag: v.mag }), n = dec.length;
-  return {
-    sign: v.neg ? -1 : v.mag.length ? 1 : 0, log: v.mag.length ? Math.log10(Number(dec.slice(0, 17))) + Math.max(0, n - 17) : -Infinity,
-    digits: n, head: dec.slice(0, 14), tail: dec.slice(-6),
-  };
+/** くじの指す座標: 0 以上 1 未満の乱数に、一辺の長さを掛ける */
+function lotCoord(c: Reading, seed: number): string {
+  const r = prng(seed), n = c.side.length + 2;
+  return decText(fromCentre(trim(shr(mul(c.side, Uint16Array.from({ length: n }, () => r() % B), B), n))));
 }
 
 // ── 検索 ──
@@ -227,10 +227,20 @@ self.onmessage = async (e: MessageEvent) => {
       reply({ id, ok: true, text });
       return;
     }
+    if (type === 'lot') {
+      const [r, q, z] = [0, 8, 16].map((i) => lotCoord(c, parseInt(e.data.lot.slice(i, i + 8), 16)));
+      reply({ id, ok: true, room: { q, r, z } });
+      return;
+    }
+    if (type === 'inside') {
+      const { q, r, z } = e.data.room;
+      reply({ id, ok: true, inside: [q, r, z].every((v) => fromEdge(c, v)) });
+      return;
+    }
     const s = await deep!;
     if (type === 'init') { reply({ id, ok: true }); return; }
     if (type === 'search') {
-      const { text, mode, seed, from } = e.data as { text: string; mode: 'contains' | 'only'; seed: number; from: { q: number; r: number; z: number } };
+      const { text, mode, seed } = e.data as { text: string; mode: 'contains' | 'only'; seed: number };
       const t0 = performance.now();
       const { book, pos } = writeBook(text, mode, seed);
       const I = textToIndex(c, s, book), at = indexToAddr(c, s, I);
@@ -240,16 +250,7 @@ self.onmessage = async (e: MessageEvent) => {
       const ms = performance.now() - t0;
       const addr: Addr = { q: decText(at.q), r: decText(at.r), z: decText(at.z), local: at.local }, body = ascii.decode(book);
       if (verified) remember(keyOf(addr), body); // すぐに開かれるので
-      /** v − n */
-      const away = (v: Signed, n: number) => logInfo(addSigned(v, { neg: n > 0, mag: big(Math.abs(n), DEC) }, DEC));
-      reply({
-        id, ok: true, verified, ms,
-        book: body, pos, addr,
-        info: {
-          q: logInfo(at.q), r: logInfo(at.r), z: logInfo(at.z),
-          dq: away(at.q, from.q), dr: away(at.r, from.r), dz: away(at.z, from.z),
-        },
-      });
+      reply({ id, ok: true, verified, ms, book: body, pos, addr });
       return;
     }
   } catch (err) {

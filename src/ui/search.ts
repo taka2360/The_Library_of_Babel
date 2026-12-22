@@ -1,15 +1,18 @@
-import { normalize, search, libraryReady, SearchResult, LogInfo } from '../book/library';
+import { normalize, search, libraryReady, SearchResult } from '../book/library';
 import { shortCoord, PAGE_CHARS } from '../book/text';
-import { P, D, H, ALPHABET } from '../world/layout';
+import { locate, way, type Far, type Room, type TrueRoom, type Way } from '../world/far';
+import { ALPHABET } from '../world/layout';
+import { roomName } from '../world/names';
 import { lengthText, durationText, sci, WALK_SPEED, LOG_BOOKS } from '../map/scale';
 import { Emblem } from './emblem';
 import { roomPlan, shelfElevation } from './plan';
 import { supHtml } from './text';
-import type { FindRef } from '../state/persist';
+import type { BookRef, FindRef } from '../state/persist';
 
 // 「この文章が書かれた本はどこにあるか」を計算で探す画面。
 
-export interface Found { ref: FindRef; res: SearchResult; len: number; page: number }
+/** book = 棚の中の位置と頁、room・far = 本のある室（world/far.ts）、mark = 本の中で文章のある所 */
+export interface Found { ref: FindRef; res: SearchResult; book: BookRef; room: Room; far: Far | null; mark: { start: number; len: number } }
 
 export class SearchUI {
   el: HTMLElement;
@@ -22,7 +25,9 @@ export class SearchUI {
   private goBtn: HTMLButtonElement;
   private busy = false;
   found: Found | null = null;
-  from = { q: 0, r: 0, z: 0 };
+  /** いまいる室 */
+  from: TrueRoom = { q: '0', r: '0', z: '0' };
+  onWarp?: (f: Found) => void;
   onOpenBook?: (f: Found) => void;
   onShowMap?: (f: Found) => void;
   onShare?: (f: Found) => Promise<boolean>;
@@ -50,6 +55,7 @@ export class SearchUI {
         <div class="answer">
           <div class="empty"><canvas aria-hidden="true"></canvas><p role="status"></p></div>
           <div class="result">
+            <p class="name"></p>
             <dl class="coords"></dl>
             <div class="shelf" style="--i:3"></div>
             <p class="spot" style="--i:4"></p>
@@ -57,6 +63,7 @@ export class SearchUI {
             <p class="verify" style="--i:6"></p>
             <div class="row" style="--i:7">
               <button class="btn primary" data-a="open">その本を開く</button>
+              <button class="btn" data-a="warp">その棚の前へ行く</button>
               <button class="btn" data-a="map">立体図で見る</button>
               <button class="btn" data-a="another">同じ文章を含む、別の本</button>
               <button class="btn" data-a="share">URL をコピー</button>
@@ -87,6 +94,7 @@ export class SearchUI {
       else if (a === 'close') this.close();
       else if (a === 'another' && this.found) this.run(this.found.ref.seed + 1, this.found.ref.text);
       else if (a === 'open' && this.found) this.onOpenBook?.(this.found);
+      else if (a === 'warp' && this.found) this.onWarp?.(this.found);
       else if (a === 'map' && this.found) this.onShowMap?.(this.found);
       else if (a === 'share' && this.found) this.onShare?.(this.found).then((ok) => this.status(ok ? 'URL をコピーしました（受け取った人の画面でも、同じ本が計算されます）' : 'コピーできませんでした'));
     }));
@@ -99,6 +107,7 @@ export class SearchUI {
   open() {
     this.el.classList.add('open');
     this.emblem.run(true);
+    if (this.found) this.distance(this.found); // 前に探したときとは、別の室にいるかもしれない
     // 指で操作しているときは、入力欄に触れるまで画面のキーボードを出さない
     if (!document.documentElement.classList.contains('touch')) setTimeout(() => this.ta.focus(), 50);
   }
@@ -151,9 +160,10 @@ export class SearchUI {
     this.el.classList.add('busy');
     try {
       await libraryReady;
-      const res = await search(text, mode, seed, this.from);
-      const pg = page ?? Math.floor(res.pos / PAGE_CHARS) + 1;
-      this.found = { ref: { text, mode, seed }, res, len: text.length, page: pg };
+      const res = await search(text, mode, seed), l = res.addr.local, len = text.length;
+      const book = { wall: Math.floor(l / 160), shelf: Math.floor((l % 160) / 32), vol: l % 32, page: page ?? Math.floor(res.pos / PAGE_CHARS) + 1 };
+      const ref: FindRef = { text, mode, seed }, start = mode === 'contains' ? res.pos : 0;
+      this.found = { ref, res, book, ...locate(res.addr, { kind: 'find', ref, ...book, start, len }), mark: { start, len } };
       this.show(this.found);
       this.status(seed > 0 ? `${seed + 1} 冊目の本` : '');
       return this.found;
@@ -169,36 +179,28 @@ export class SearchUI {
   }
 
   private show(f: Found) {
-    const { res } = f;
-    const a = res.addr;
-    const local = a.local;
-    const wall = Math.floor(local / 160), shelf = Math.floor((local % 160) / 32), vol = local % 32;
-    const dist = logHypot([
-      axisLog(res.info.dr, P), axisLog(res.info.dq, D), axisLog(res.info.dz, H),
-    ]);
-    const floors = res.info.dz;
-    const floorText = floors.sign === 0 ? '同じ階' : `ここから ${sci(floors.log)} 階${floors.sign > 0 ? '上' : '下'}`;
+    const { res, room } = f, a = res.addr, { wall, shelf, vol, page } = f.book;
     const q = <T extends Element>(c: string) => this.resultEl.querySelector(c) as T;
-    q('.coords').innerHTML = [['南北', a.q], ['東西', a.r], ['上下', a.z]].map(([w, v], i) => {
+    q('.coords').innerHTML = [['東西', a.r], ['南北', a.q], ['上下', a.z]].map(([w, v], i) => {
       const [num, digits] = shortCoord(v).split('（'), k = v === '0' ? w : w[v.startsWith('-') ? 1 : 0];
       return `<div style="--i:${i}"><dt>${k}</dt><dd>${num.replace(/[-−]/, '')}</dd><dd class="n">${digits ? digits.replace('）', '') : ''}</dd></div>`;
     }).join('');
     q('.shelf').innerHTML = roomPlan(wall) + shelfElevation(wall, shelf, vol);
-    q('.spot').textContent = `第 ${wall + 1} 壁　第 ${shelf + 1} 段　第 ${vol + 1} 巻　第 ${f.page} 頁${f.ref.mode === 'contains' ? `、${(res.pos % PAGE_CHARS) + 1} 字目から` : ''}`;
-    q('.far').innerHTML = supHtml(`<dt>距離</dt><dd>${lengthText(dist)}（${floorText}）</dd><dt>歩くと</dt><dd>${durationText(dist - Math.log10(WALK_SPEED))}</dd>`);
+    q('.spot').textContent = `第 ${wall + 1} 壁　第 ${shelf + 1} 段　第 ${vol + 1} 巻　第 ${page} 頁${f.ref.mode === 'contains' ? `、${(res.pos % PAGE_CHARS) + 1} 字目から` : ''}`;
+    q('.name').textContent = roomName(room.q, room.r, room.z).en;
+    this.distance(f);
     q('.verify').textContent =
-      `${res.verified ? '求めた場所から本文を計算し直し、一字残らず一致することを確かめました' : '求めた場所の本文が一致しませんでした'}（${(res.ms / 1000).toFixed(1)} 秒）。` +
-      `座標の桁数が大きすぎるため、歩いてそこへ行くことはできません。`;
+      `${res.verified ? '求めた場所から本文を計算し直し、一字残らず一致することを確かめました' : '求めた場所の本文が一致しませんでした'}（${(res.ms / 1000).toFixed(1)} 秒）。`;
     this.el.classList.add('has');
+  }
+
+  /** いまいる室からの遠さ */
+  private distance(f: Found) {
+    const w = way(this.from, f.res.addr);
+    this.resultEl.querySelector('.far')!.innerHTML = Number.isFinite(w.ld)
+      ? supHtml(`<dt>距離</dt><dd>${lengthText(w.ld)}（${floorsText(w, 'ここから ')}）</dd><dt>歩くと</dt><dd>${durationText(w.ld - Math.log10(WALK_SPEED))}</dd>`)
+      : '<dt>距離</dt><dd>いまいる室</dd>';
   }
 }
 
-/** 軸ごとの距離 log10(m)。0 なら -∞ */
-export function axisLog(l: LogInfo, pitch: number) { return l.sign === 0 ? -Infinity : l.log + Math.log10(pitch); }
-export function logHypot(ls: number[]) {
-  const m = Math.max(...ls);
-  if (!Number.isFinite(m)) return 0;
-  let s = 0;
-  for (const l of ls) if (Number.isFinite(l)) s += Math.pow(10, 2 * (l - m));
-  return m + 0.5 * Math.log10(s);
-}
+export const floorsText = (w: Way, from = '') => (w.sy ? `${from}${sci(w.lf)} 階${w.sy > 0 ? '上' : '下'}` : '同じ階');

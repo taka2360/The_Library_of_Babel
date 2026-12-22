@@ -13,9 +13,11 @@ export interface Settings {
   chroma: boolean;
   /** ランプの揺らぎと、回廊を渡る翳り */
   flicker: boolean;
+  /** 館内の表示の多さ */
+  hud: 'full' | 'light' | 'off';
 }
 export const DEFAULT_SETTINGS: Settings = {
-  headBob: true, fov: 70, sensitivity: 1, volume: 0.7, quality: 'auto', grain: false, vignette: false, chroma: false,
+  headBob: true, fov: 70, sensitivity: 1, volume: 0.7, hud: 'full', quality: 'auto', grain: false, vignette: false, chroma: false,
   flicker: !matchMedia('(prefers-reduced-motion: reduce)').matches,
 };
 

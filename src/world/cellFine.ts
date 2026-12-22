@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   A, S, CEIL, H, HALL_HW, D, SHAFT_A, RAIL_H, SHELF_DEPTH, SHELF_INNER_W, SHELF_LEVELS, SHELF_BASE, SHELF_PITCH,
-  STAIR_X, STAIR_Z, STAIR_R, STAIR_POST, STAIR_STEPS, STAIR_ENTRY, BED_DOOR, PASS_DOOR, PASS, MIRROR, SHELF_WALLS, ALL_SIDES,
+  STAIR_X, STAIR_Z, STAIR_R, STAIR_POST, STAIR_STEPS, STAIR_ENTRY, BED_DOOR, PASS_DOOR, PASS, MIRROR, SIGN, SHELF_WALLS, ALL_SIDES,
   LAMP_WALLS, LAMP_LOCAL_X, LAMP_INSET, LAMP_Y,
 } from './layout';
 import { Geo, M, PART_OF, variant, wallFrame, local, at, hexPoint, hexPoly } from './geo';
@@ -270,12 +270,16 @@ function mirrorAndPlate(g: Geo) {
   for (const s of [-1, 1]) tube(g, Array.from({ length: 40 }, (_, i) => { const t = i / 39, a = Math.PI * 0.5 - t * 3.1 * Math.PI, r = 0.052 * Math.pow(1 - t, 0.7) + 0.006; return W(m.x + s * (0.085 + Math.cos(a) * r), m.y1 + 0.094 + Math.sin(a) * r * 0.72 - 0.012, 0.03); }), (t) => 0.0088 * (1 - 0.5 * t), 9, M.DARKWOOD);
   for (const s of [-1, 1]) tube(g, flow([[m.x + s * 0.085, m.y1 + 0.116, 0.03], [m.x + s * 0.17, m.y1 + 0.096, 0.028], [m.x + s * 0.27, m.y1 + 0.07, 0.024], [m.x + s * 0.33, m.y1 + 0.066, 0.022]], 16, F), (t) => 0.0088 * (1 - 0.6 * t), 9, M.DARKWOOD);
   pebble(g, F.clone().multiply(new THREE.Matrix4().makeTranslation(m.x, m.y1 + 0.1, 0.03)), 0.024, 0.036, 0.018, M.BRASS, 16, 10);
-  // 銘板: 縁を面取りした真鍮板と四隅のねじ
-  const G = wallZ(-HALL_HW, 1), px = 0.17, py = 0.1;
-  loft(g, G, rect(m.x - px, 1.45 - py, m.x + px, 1.45 + py), [[0.022, 0], [0.022, 0.008], [0.019, 0.0125], [0.012, 0.014], [0.004, 0.0138], [0.0015, 0.0115], [0, 0.011]], M.BRASS);
+  // 道標: 縁を面取りした真鍮板と四隅のねじ、上に六角の冠
+  const G = wallZ(-HALL_HW, 1), px = SIGN.w / 2, py = SIGN.h / 2, sy0 = SIGN.y;
+  loft(g, G, rect(m.x - px, sy0 - py, m.x + px, sy0 + py), [[0.05, 0], [0.05, 0.012], [0.046, 0.018], [0.036, 0.02], [0.03, 0.016], [0.024, 0.015], [0.022, 0.012]], M.DARKWOOD, { fine: 0.3 });
+  loft(g, G, rect(m.x - px, sy0 - py, m.x + px, sy0 + py), [[0.022, 0], [0.022, 0.008], [0.019, 0.0125], [0.012, 0.014], [0.004, 0.0138], [0.0015, 0.0115], [0, 0.011]], M.BRASS);
   const pz = -HALL_HW + 0.0112;
-  g.quad(v(m.x - px, 1.45 - py, pz), v(m.x + px, 1.45 - py, pz), v(m.x + px, 1.45 + py, pz), v(m.x - px, 1.45 + py, pz), v(0, 0, 1), M.PLATE, { uv: [0, 0, 1, 1] });
-  for (const sx of [-1, 1]) for (const sy of [-1, 1]) turned(g, facing(G, m.x + sx * 0.181, 1.45 + sy * 0.111, 0.013), [[0.0058, 0], [0.0056, 0.0016], [0.004, 0.0028], [0, 0.0032]], 12, M.BRASS);
+  g.quad(v(m.x - px, sy0 - py, pz), v(m.x + px, sy0 - py, pz), v(m.x + px, sy0 + py, pz), v(m.x - px, sy0 + py, pz), v(0, 0, 1), M.PLATE, { uv: [0, 0, 1, 1] });
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) turned(g, facing(G, m.x + sx * (px + 0.011), sy0 + sy * (py + 0.011), 0.013), [[0.0058, 0], [0.0056, 0.0016], [0.004, 0.0028], [0, 0.0032]], 12, M.BRASS);
+  const hexAt = (r: number): P2[] => Array.from({ length: 6 }, (_, i) => { const a = ((i * 60 + 30) * Math.PI) / 180; return [m.x + Math.cos(a) * r, sy0 + py + 0.066 + Math.sin(a) * r]; });
+  loft(g, G, hexAt(0.05), [[0.012, 0], [0.012, 0.018], [0.008, 0.024], [0, 0.024], [-0.006, 0.018], [-0.018, 0.017], [-0.022, 0.021], [-0.03, 0.022]], M.BRASS, { capB: true });
+  for (const s of [-1, 1]) tube(g, flow([[m.x + s * 0.06, sy0 + py + 0.066, 0.014], [m.x + s * 0.13, sy0 + py + 0.09, 0.016], [m.x + s * 0.24, sy0 + py + 0.066, 0.014], [m.x + s * 0.34, sy0 + py + 0.054, 0.012]], 18, G), (t) => 0.0068 * (1 - 0.65 * t), 9, M.BRASS);
 }
 
 function stair(g: Geo) {

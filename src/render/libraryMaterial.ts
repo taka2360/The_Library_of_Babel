@@ -6,7 +6,7 @@ import { FLAG, LAMP_GLSL, type LampField } from '../world/lamps';
 import { M, PART_OF, PROP_COLS } from '../world/geo';
 import { PATTERN, PUSH } from '../world/anomaly/books';
 import { DOOR } from '../world/anomaly/state';
-import { createGlyphTexture } from './plate';
+import { PLATE_NR, PLATE_NZ, Signposts } from './plate';
 import { LAYERS, createToolingTexture, type MaterialMaps } from './textures';
 
 export const MAX_SCATTER = 24;
@@ -183,7 +183,7 @@ ${LAMP_GLSL}
 uniform vec3 uLamp[2];
 uniform float uExposure;
 uniform ivec3 uBase;          // 基準の室の番号（室, 階, 回廊）
-uniform sampler2D uGlyphs;
+uniform mediump sampler2DArray uPlates;
 uniform float uLampPower;
 uniform float uLampEmissive;
 uniform vec3 uFogColor;
@@ -304,38 +304,12 @@ float visibility(vec3 p, vec3 l) {
 }
 
 #if PART == 2
-// ── 銘板 ── 3 行に「回廊・室・階」の番号を刻む。字は uGlyphs（0-9 − 回 廊 室 階、横 16 升）
-float glyph(int k, vec2 q) {
-  if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) return 0.0;
-  vec2 uv = vec2((float(k) + 0.06 + 0.88 * q.x) / 16.0, q.y);
-  return textureLod(uGlyphs, uv, max(0.0, log2(max(gFwUv.x * 12.0 * 64.0 * 0.6, 1.0)))).r;
-}
-const int POW10[10] = int[10](1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000);
-float plateText(vec2 uv) {
-  int row = int(floor((1.0 - uv.y) * 3.0));
+// ── ホールの道標 ── x = 刻んだ字の濃さ、y = 浮き彫りの高さ。描いてあるのは近くのホールだけ（plate.ts の rebase と一致させる）
+vec2 signpost(vec2 uv) {
+  if (vCI.z != 0 || vCI.x < -2 || vCI.x > 1 || abs(vCI.y) > 1 || (vCI.y != 0 && (vCI.x < -1 || vCI.x > 0))) return vec2(0.0);
   ivec3 id = uBase + vCI;
-  int n = row == 0 ? id.z : row == 1 ? id.x : id.y;
-  bool neg = n < 0;
-  int m = neg ? -n : n;
-  int cnt = 1;
-  for (int k = 1; k < 10; k++) cnt += m >= POW10[k] ? 1 : 0;
-  int len = cnt + (neg ? 1 : 0);
-  float cols = max(9.0, float(len) + 3.6);
-  float x = uv.x * cols - 0.35;
-  float cellH = 1.0 / 3.0, y = fract(uv.y * 3.0);
-  // 升の縦横をそろえる（字は正方形の升に描いてある）
-  float ch = cols / 9.0;
-  vec2 q = vec2(fract(x), (y - 0.5) * 1.12 * ch + 0.5);
-  int c = int(floor(x));
-  if (x < 0.0) return 0.0;
-  if (c < 2) {
-    if (row == 0) return glyph(11 + c, q);
-    return c == 0 ? glyph(row == 1 ? 13 : 14, q) : 0.0;
-  }
-  c -= 3;
-  if (c < 0 || c >= len) return 0.0;
-  if (neg) { if (c == 0) return glyph(10, q); c--; }
-  return glyph((m / POW10[cnt - 1 - c]) % 10, q);
+  int k = ((id.x % ${PLATE_NR}) + ${PLATE_NR}) % ${PLATE_NR} + ${PLATE_NR} * (((id.y % ${PLATE_NZ}) + ${PLATE_NZ}) % ${PLATE_NZ});
+  return textureLod(uPlates, vec3(uv, float(k)), log2(max(max(gFwUv.x * 1024.0, gFwUv.y * 512.0) * 0.62, 1.0))).rg;
 }
 #endif
 
@@ -731,11 +705,15 @@ Surf surface(int mat, bool prop, vec3 p, vec3 tp, vec3 n, vec3 V) {
   }
 #else
   if (mat == 11) { // 銘板
-    float t = plateText(vUv);
+    vec2 sg = signpost(vUv), e = max(gFwUv, vec2(1.0 / 1024.0, 1.0 / 512.0));
+    vec2 sx = signpost(vUv + vec2(e.x, 0.0)), sy = signpost(vUv + vec2(0.0, e.y));
+    float t = sg.x, hgt = sg.y - sg.x * 0.7;
     s.wet = -t; // 本描画で使うために字の濃さを渡す（水とは重ならない）
     s.albedo = mix(vec3(0.10, 0.075, 0.04), vec3(0.018, 0.013, 0.008), t);
-    look(L_METAL, S_METAL, vUv * vec2(0.34, 0.2), gUx * vec2(0.34, 0.2), gUy * vec2(0.34, 0.2));
-    s.f0 = mix(vec3(0.60, 0.42, 0.20) * gT.rgb, vec3(0.03), t); s.rough = mix(gB.a, 0.8, t); s.n = bump(n, 0.6, gUx * vec2(0.34, 0.2), gUy * vec2(0.34, 0.2));
+    look(L_METAL, S_METAL, vUv * vec2(0.92, 0.46), gUx * vec2(0.92, 0.46), gUy * vec2(0.92, 0.46));
+    s.f0 = mix(vec3(0.60, 0.42, 0.20) * gT.rgb, vec3(0.03), t); s.rough = mix(gB.a, 0.8, t); s.n = bump(n, 0.6, gUx * vec2(0.92, 0.46), gUy * vec2(0.92, 0.46));
+    s.rough = mix(s.rough, 0.22, sg.y);
+    s.n = normalize(s.n + vec3(hgt - (sx.y - sx.x * 0.7), hgt - (sy.y - sy.x * 0.7), 0.0) * 0.8); // 刻みと浮き彫りの縁（板は +Z を向く）
   } else if (mat == 12) { // 扉の下の隙間の光
     s.albedo = vec3(0.0); s.emissive = 1.0;
   } else if (mat == 15) { // 炎
@@ -1038,7 +1016,7 @@ void main() {
     if (s.wet > 0.01) col += waterReflect(p, V, !inHall && !inPassage) * s.wet;
 #elif PART == 2
     // 銘板: 刻んだ字の縁だけは、近づけば暗がりでも読める
-    if (mat == 11) col += vec3(0.95, 0.72, 0.38) * (0.006 + 0.03 * dot(bb, vec3(0.333))) * (1.0 + s.wet) * smoothstep(4.0, 1.0, dist);
+    if (mat == 11) col += vec3(0.95, 0.72, 0.38) * (0.030 + 0.09 * dot(bb, vec3(0.333))) * (1.0 + s.wet) * smoothstep(7.0, 1.5, dist);
     if (mat == 6) {
       // 古い鏡: 銀が曇り、縁ほど黒ずむ
       float haze = fbm(vec3(vUv * vec2(3.0, 6.0), 4.0), gFwUv.y * 6.0);
@@ -1119,7 +1097,7 @@ export function createDepthPrepassMaterial(shared: Record<string, THREE.IUniform
 export const FOG = { density: 0.036, scatter: 0.006, desat: 0.75, color: [0.006, 0.0048, 0.0036] as const };
 
 /** 材質: 前半 = 組（PART）ごと、後半 = 同じ組の、異変のない室用（PLAIN）。uniform は共有なので、どれかひとつを変えればよい */
-export function createLibraryMaterials(field: LampField, props: THREE.Texture, noise: THREE.Data3DTexture, maps: MaterialMaps) {
+export function createLibraryMaterials(field: LampField, props: THREE.Texture, noise: THREE.Data3DTexture, maps: MaterialMaps, signposts: Signposts) {
   const lamps = lampPositions().map((p) => new THREE.Vector3(...p));
   const vecs = () => Array.from({ length: MAX_SCATTER }, () => new THREE.Vector3());
   const uniforms = {
@@ -1131,7 +1109,7 @@ export function createLibraryMaterials(field: LampField, props: THREE.Texture, n
     uProps: { value: props },
     uExposure: { value: 1 },
     uBase: { value: new THREE.Vector3() },
-    uGlyphs: { value: createGlyphTexture() },
+    uPlates: { value: signposts.texture },
     uBump: { value: maps.bump },
     uTone: { value: maps.tone },
     uTool: { value: createToolingTexture(ALPHABET.slice(0, 22)) },

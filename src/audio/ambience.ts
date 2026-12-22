@@ -256,6 +256,17 @@ export class Ambience {
     n.connect(bp).connect(g).connect(distance > 0 ? this.wet : this.outlet(at, pan, 0.5));
     n.start(t, Math.random() * 2); n.stop(t + 0.42);
   }
+  /** 画面の項目に触れたときの、真鍮の小さな音 */
+  tick() {
+    if (!this.ready) return;
+    const ctx = this.ctx!, t = ctx.currentTime + 0.005, out = this.outlet(undefined, 0, 0.3);
+    for (const [f, v] of [[2350, 0.016], [5170, 0.007]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = f;
+      g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+      o.connect(g).connect(out); o.start(t); o.stop(t + 0.08);
+    }
+  }
   /** どこかの室で、誰かが頁をめくっている */
   pages(at: Spot, n: number) {
     for (let i = 0; i < n; i++) setTimeout(() => this.page(0, 0, at), i * (700 + Math.random() * 900));

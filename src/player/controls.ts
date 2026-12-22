@@ -28,6 +28,8 @@ export class Player {
   bob = 0;
   keys = new Set<string>();
   locked = false;
+  /** マウスを固定できずに待っているあいだ。視点は、ポインタの動きについてくる */
+  free = false;
   settings: Settings = { headBob: true, fov: 70, sensitivity: 1 };
   /** 漫歩（自動で歩き続ける） */
   auto = new AutoWalk();
@@ -49,14 +51,15 @@ export class Player {
       if (!this.locked) this.keys.clear();
     });
     addEventListener('mousemove', (e) => {
-      if (!this.locked) return;
+      if (!this.locked && !this.free) return;
       const s = 0.0022 * this.settings.sensitivity;
       this.yaw -= e.movementX * s;
       this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * s, -1.45, 1.45);
     });
   }
 
-  lock() { this.dom.requestPointerLock(); }
+  /** 断られることがある（pointerlockerror）。待つかどうかは main が決める */
+  lock() { try { Promise.resolve(this.dom.requestPointerLock()).catch(() => {}); } catch { /* 固定できない環境 */ } }
 
   /** 現在の階（ホールの階段途中でも四捨五入した階） */
   get floor() { return this.z + Math.round(this.pos.y / H); }

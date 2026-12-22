@@ -1,39 +1,35 @@
-import { BookId, spineTitle, shortCoord, localIndex, PAGE_CHARS, BOOK_PAGES } from './text';
-import { LINE_CHARS, PAGE_LINES } from '../world/layout';
+import { BookId, spineTitle, localIndex, PAGE_CHARS, BOOK_PAGES } from './text';
+import { ALPHABET, LINE_CHARS, PAGE_LINES } from '../world/layout';
 import { bookText } from './library';
+import { preparePaper, preparePaperIdly } from '../ui/paper';
+import { bookplate, bookRoom, bookSpot } from '../ui/bookplate';
 
 // 本を手に取って読む画面。本文はワーカーが書架の位置から計算する（逆にたどれる写像。babel.worker.ts）。
+// 広い窓では見開き（左が偶数頁、右が奇数頁）、縦長の窓では一頁ずつ。見返しはマーブル紙で、蔵書票を貼る（ui/bookplate.ts）。
 
-const css = /* css */ `
-#reader { position: fixed; inset: 0; z-index: 8; display: none; align-items: center; justify-content: center;
-  background: rgba(4,3,2,.55); backdrop-filter: blur(7px) brightness(.55); -webkit-backdrop-filter: blur(7px) brightness(.55); }
-#reader.open { display: flex; animation: rd-in .5s ease; }
-@keyframes rd-in { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
-#reader .book { display: flex; flex-direction: column; align-items: center; gap: 1.2vh; }
-#reader .meta { font-size: 12px; letter-spacing: .3em; color: #b9ad98; text-align: center; line-height: 1.9; }
-#reader .meta .title { font-size: 15px; letter-spacing: .5em; color: #ddd2bf; font-style: italic; }
-#reader .page { position: relative; padding: 3.2vh 3.4vw 3.6vh; color: #2a2118;
-  background: radial-gradient(ellipse at 45% 40%, #d9ccb1 0%, #cdbd9c 60%, #b5a27e 100%);
-  box-shadow: 0 2vh 6vh rgba(0,0,0,.7), inset 0 0 6vh rgba(90,60,20,.35); border-radius: 2px; }
-#reader pre { margin: 0; font: min(1.5vh, 1.12vw)/1.32 "Courier New", "Courier", ui-monospace, monospace; letter-spacing: .02em;
-  white-space: pre; text-shadow: 0 0 .5px rgba(40,25,10,.4); }
-#reader .folio { position: absolute; left: 0; right: 0; bottom: 1.2vh; text-align: center; font: 11px "Courier New", monospace; color: #5b4a35; }
-#reader .nav { display: flex; gap: 14px; align-items: center; font-size: 12px; letter-spacing: .2em; color: #b9ad98; }
-#reader button { background: none; border: 1px solid rgba(217,207,191,.35); color: #d9cfbf; font: inherit; letter-spacing: .2em;
-  padding: 6px 14px; cursor: pointer; }
-#reader button:hover { border-color: rgba(217,207,191,.8); }
-#reader input { width: 4.5em; background: rgba(0,0,0,.35); border: 1px solid rgba(217,207,191,.35); color: #d9cfbf; font: inherit; text-align: center; padding: 5px; }
-#reader mark { background: rgba(120,40,10,.22); color: #1a0d05; box-shadow: 0 0 0 1px rgba(120,40,10,.35); }
-#reader .loading { opacity: .5; }
-#reader .hint { font-size: 11px; letter-spacing: .2em; color: #8c8272; }
-`;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const wide = matchMedia('(min-aspect-ratio: 4/3)');
+const FLIP_MS = 720;
+const PAGE = '<pre></pre><div class="folio"></div><div class="plate"></div>';
+
+/** まだ計算の済んでいない頁を埋める、でたらめな文字 */
+function noise(lines: number) {
+  let s = '';
+  for (let i = 0; i < lines; i++) {
+    for (let k = 0; k < LINE_CHARS; k++) s += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+    if (i < lines - 1) s += '\n';
+  }
+  return s;
+}
 
 export class Reader {
   el: HTMLElement;
-  private pre: HTMLElement;
-  private folio: HTMLElement;
+  private left: HTMLElement;
+  private right: HTMLElement;
+  private leaf: HTMLElement;
   private meta: HTMLElement;
   private input: HTMLInputElement;
+  private scrub: HTMLInputElement;
   book: BookId | null = null;
   page = 1;
   onClose?: () => void;
@@ -43,49 +39,59 @@ export class Reader {
   highlight: { start: number; len: number } | null = null;
   private text: string | null = null;
   private token = 0;
+  private turn: { anim: Animation; at: number } | null = null;
+  private settle = 0;
 
   constructor() {
-    const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
     this.el = document.createElement('div');
     this.el.id = 'reader';
+    this.el.tabIndex = -1;
+    this.el.setAttribute('role', 'dialog');
+    this.el.setAttribute('aria-label', '本を読む');
     this.el.innerHTML = `
-      <div class="book">
-        <div class="meta"></div>
-        <div class="page"><pre></pre><div class="folio"></div></div>
-        <div class="nav">
-          <button data-a="first">«</button><button data-a="prev">‹ 前の頁</button>
-          <span><input type="number" min="1" max="${BOOK_PAGES}"> / ${BOOK_PAGES}</span>
-          <button data-a="next">次の頁 ›</button><button data-a="last">»</button>
-          <button data-a="close">本を戻す</button>
-        </div>
-        <div class="nav"><button data-a="share">この頁の URL をコピー</button><span class="status"></span></div>
-        <div class="hint">← → 頁をめくる · E / Esc 本を戻す</div>
-      </div>`;
+      <div class="meta"></div>
+      <div class="tome">
+        <div class="cover"></div><div class="edge l"></div><div class="edge r"></div>
+        <div class="page verso">${PAGE}</div><div class="page recto">${PAGE}</div>
+        <div class="leaf"><div class="page front">${PAGE}</div><div class="page back">${PAGE}</div></div>
+        <div class="ribbon"></div>
+      </div>
+      <div class="nav">
+        <button class="btn" data-a="prev">前の頁</button>
+        <input class="scrub" type="range" min="1" max="${BOOK_PAGES}" step="1" aria-label="頁を選ぶ">
+        <span class="count"><input type="number" min="1" max="${BOOK_PAGES}" aria-label="頁の番号"> / ${BOOK_PAGES} 頁</span>
+        <button class="btn" data-a="next">次の頁</button>
+        <button class="btn" data-a="share">この頁の URL をコピー</button>
+        <button class="btn" data-a="close">本を戻す（E）</button>
+      </div>
+      <div class="status" role="status"></div>`;
     document.body.appendChild(this.el);
-    this.pre = this.el.querySelector('pre')!;
-    this.folio = this.el.querySelector('.folio')!;
-    this.meta = this.el.querySelector('.meta')!;
-    this.input = this.el.querySelector('input')!;
+    const q = <T extends HTMLElement>(s: string) => this.el.querySelector(s) as T;
+    this.left = q('.verso'); this.right = q('.recto'); this.leaf = q('.leaf');
+    this.meta = q('.meta'); this.input = q('input[type=number]'); this.scrub = q('.scrub');
     this.el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
-      const a = (b as HTMLElement).dataset.a;
+      const a = b.dataset.a;
       if (a === 'close') this.close();
-      else if (a === 'share') this.onShare?.().then((ok) => this.flash(ok ? 'コピーしました' : 'コピーできませんでした'));
-      else if (a === 'first') this.go(1);
-      else if (a === 'last') this.go(BOOK_PAGES);
-      else if (a === 'prev') this.go(this.page - 1);
-      else if (a === 'next') this.go(this.page + 1);
+      else if (a === 'share') this.onShare?.().then((ok) => this.flash(ok ? 'この頁の URL をコピーしました' : 'コピーできませんでした'));
+      else this.step(a === 'next' ? 1 : -1);
     }));
     this.input.addEventListener('change', () => this.go(parseInt(this.input.value, 10) || 1));
-    this.input.addEventListener('keydown', (e) => e.stopPropagation());
+    this.scrub.addEventListener('input', () => this.go(Number(this.scrub.value)));
+    for (const i of [this.input, this.scrub]) i.addEventListener('keydown', (e) => { if (e.code !== 'Escape') e.stopPropagation(); });
     addEventListener('keydown', (e) => {
       if (!this.isOpen) return;
-      if (e.code === 'ArrowRight' || e.code === 'KeyD') this.go(this.page + 1);
-      else if (e.code === 'ArrowLeft' || e.code === 'KeyA') this.go(this.page - 1);
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') this.step(1);
+      else if (e.code === 'ArrowLeft' || e.code === 'KeyA') this.step(-1);
       else if (e.code === 'Home') this.go(1);
       else if (e.code === 'End') this.go(BOOK_PAGES);
       else if (e.code === 'Escape' || e.code === 'KeyE') this.close();
     });
+    wide.addEventListener('change', () => { this.layout(); if (this.isOpen) { this.land(); this.spread(); } });
+    this.layout();
+    preparePaperIdly();
   }
+
+  private layout() { this.el.classList.toggle('single', !wide.matches); }
 
   private flash(t: string) {
     const el = this.el.querySelector('.status') as HTMLElement;
@@ -96,45 +102,140 @@ export class Reader {
   get isOpen() { return this.book !== null; }
 
   open(b: BookId, page = 1, highlight: { start: number; len: number } | null = null) {
+    preparePaper();
+    this.land();
     this.book = b;
     this.highlight = highlight;
     this.text = null;
     this.el.classList.add('open');
-    this.meta.innerHTML =
-      `<div class="title">${spineTitle(b)}</div>` +
-      `回廊 ${shortCoord(b.q)}　室 ${shortCoord(b.r)}　階 ${shortCoord(b.z)}　·　第 ${b.wall + 1} 壁　第 ${b.shelf + 1} 段　第 ${b.vol + 1} 巻`;
+    this.el.focus({ preventScroll: true });
+    const { name, mark } = bookRoom(b);
+    this.meta.innerHTML = `<span class="title">${spineTitle(b)}</span><span class="room">${name}　${mark}</span><span class="room">${bookSpot(b)}</span>`;
+    const plate = bookplate(b);
+    this.el.querySelectorAll('.plate').forEach((p) => { p.innerHTML = plate; });
     this.page = Math.max(1, Math.min(BOOK_PAGES, Math.round(page)));
-    this.input.value = String(this.page);
-    this.folio.textContent = String(this.page);
-    this.pre.textContent = '\n'.repeat(PAGE_LINES / 2 - 1) + ' '.repeat(LINE_CHARS / 2 - 4) + '……';
-    this.pre.classList.add('loading');
+    this.spread();
     const tk = ++this.token;
+    this.scramble(tk);
     bookText({ q: String(b.q), r: String(b.r), z: String(b.z), local: localIndex(b) }).then((t) => {
       if (tk !== this.token || !this.book) return;
       this.text = t;
-      this.pre.classList.remove('loading');
-      this.go(this.page, true);
+      this.settle = performance.now();
+      if (reduced.matches) this.spread();
     });
   }
 
-  go(p: number, silent = false) {
+  /** 計算が済むまで、でたらめな文字がうごめく。済むと、上の行から本文に定まっていく */
+  private scramble(tk: number) {
+    if (reduced.matches) return;
+    let last = 0;
+    const tick = (now: number) => {
+      if (tk !== this.token || !this.book) return;
+      if (now - last > 90) {
+        last = now;
+        const done = this.text ? Math.floor(((now - this.settle) / 620) * PAGE_LINES) : 0;
+        if (done >= PAGE_LINES) { if (!this.turn) this.spread(); return; }
+        if (!this.turn) for (const el of [this.left, this.right]) {
+          const p = Number(el.dataset.p);
+          if (p < 1 || p > BOOK_PAGES) continue;
+          const pre = el.querySelector('pre')!;
+          const real = done > 0 ? this.render(p, done) + '\n' : '';
+          pre.innerHTML = `${real}<span style="opacity:.34">${noise(PAGE_LINES - Math.max(0, done))}</span>`;
+        }
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  /** いまの頁を含む見開きの [左, 右]。0 と 411 は見返し */
+  private pair(p = this.page): [number, number] { return wide.matches ? [p - (p % 2), p - (p % 2) + 1] : [0, p]; }
+
+  private fill(el: HTMLElement, p: number) {
+    const real = p >= 1 && p <= BOOK_PAGES;
+    el.dataset.p = String(p);
+    el.classList.toggle('end', !real);
+    el.classList.toggle('fin', p > BOOK_PAGES);
+    el.querySelector('.folio')!.textContent = String(p);
+    el.querySelector('pre')!.innerHTML = real && this.text ? this.render(p) : '';
+  }
+
+  /** 二つの頁・小口の厚み・番号を、いまの頁に合わせる */
+  private spread() {
+    const [l, r] = this.pair();
+    this.fill(this.left, l); this.fill(this.right, r);
+    this.gauge();
+  }
+  private gauge() {
+    const f = (this.page - 1) / (BOOK_PAGES - 1);
+    (this.el.querySelector('.edge.l') as HTMLElement).style.setProperty('--w', `${0.2 + 1.4 * f}em`);
+    (this.el.querySelector('.edge.r') as HTMLElement).style.setProperty('--w', `${0.2 + 1.4 * (1 - f)}em`);
+    this.input.value = this.scrub.value = String(this.page);
+    this.scrub.style.setProperty('--p', `${f * 100}%`);
+    const r = this.pair()[1];
+    (this.el.querySelector('[data-a=prev]') as HTMLButtonElement).disabled = r <= 1;
+    (this.el.querySelector('[data-a=next]') as HTMLButtonElement).disabled = r >= BOOK_PAGES;
+  }
+
+  /** めくりかけの頁を、めくり終えたことにする */
+  private land() {
+    if (!this.turn) return;
+    const { anim } = this.turn;
+    this.turn = null;
+    anim.onfinish = null; anim.cancel();
+    this.leaf.style.display = 'none';
+    if (this.book) this.spread();
+  }
+
+  /** 一枚めくる（見開きなら二頁ぶん） */
+  private step(d: 1 | -1) {
+    const [l] = this.pair();
+    if (!wide.matches) this.go(this.page + d);
+    else if (d > 0) { if (l + 2 <= BOOK_PAGES) this.go(l + 2); }
+    else this.go(l - 2);
+  }
+
+  go(p: number) {
     if (!this.book) return;
     p = Math.max(1, Math.min(BOOK_PAGES, Math.round(p)));
-    if (p === this.page && !silent) return;
+    if (p === this.page) { this.input.value = String(p); return; }
+    const from = this.pair(), to = this.pair(p), fwd = p > this.page, now = performance.now();
+    const rush = !!this.turn && now - this.turn.at < 240; // 続けざまにめくるときは、動きを省く
+    this.land();
     this.page = p;
-    this.folio.textContent = String(p);
-    if (this.text) this.pre.innerHTML = this.render(p);
-    this.input.value = String(p);
-    if (!silent) this.onTurn?.();
+    if (from[1] === to[1]) { this.gauge(); return; }
+    this.onTurn?.();
+    if (rush || reduced.matches || !this.text) { this.spread(); return; }
+    this.flip(from, to, fwd);
+  }
+
+  private flip(from: [number, number], to: [number, number], fwd: boolean) {
+    const single = !wide.matches, dir = fwd ? 'fwd' : 'bwd';
+    const front = this.leaf.querySelector('.front') as HTMLElement, back = this.leaf.querySelector('.back') as HTMLElement;
+    front.className = `page front ${dir}`; back.className = `page back ${dir}`;
+    this.leaf.className = `leaf ${single ? 'fwd' : dir}`;
+    // 一頁ずつのときは、綴じ目が左にある。戻るときは、めくった頁が戻ってくる
+    if (single) { front.className = 'page front fwd'; back.className = 'page back fwd'; }
+    if (fwd) { this.fill(front, from[1]); this.fill(back, single ? 0 : to[0]); this.fill(this.right, to[1]); }
+    else if (single) { this.fill(front, to[1]); this.fill(back, 0); }
+    else { this.fill(front, from[0]); this.fill(back, to[1]); this.fill(this.left, to[0]); }
+    this.leaf.style.display = 'block';
+    const end = single || fwd ? -180 : 180;
+    const deg = single && !fwd ? [end, 0] : [0, end];
+    const anim = this.leaf.animate([{ transform: `rotateY(${deg[0]}deg)` }, { transform: `rotateY(${deg[1]}deg)` }], { duration: FLIP_MS, easing: 'cubic-bezier(.45,.05,.25,1)', fill: 'both' });
+    for (const el of [front, back]) el.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(.55)' }, { filter: 'brightness(1)' }], { duration: FLIP_MS, easing: 'ease-in-out' });
+    this.turn = { anim, at: performance.now() };
+    this.gauge();
+    anim.onfinish = () => this.land();
   }
 
   /** 1 頁 = 40 行 × 80 字。見つけた箇所には印をつける（文字は 25 記号だけなので HTML の特殊文字は出てこない） */
-  private render(p: number) {
+  private render(p: number, upto = PAGE_LINES) {
     const t = this.text!;
     const s0 = (p - 1) * PAGE_CHARS;
     const h = this.highlight;
     const lines: string[] = [];
-    for (let l = 0; l < PAGE_LINES; l++) {
+    for (let l = 0; l < upto; l++) {
       const a = s0 + l * LINE_CHARS, b = a + LINE_CHARS;
       const line = t.slice(a, b);
       if (h && h.start < b && h.start + h.len > a) {
@@ -150,8 +251,8 @@ export class Reader {
     this.token++;
     this.text = null;
     this.book = null;
+    this.land();
     this.el.classList.remove('open');
-    this.pre.textContent = '';
     this.onClose?.();
   }
 }

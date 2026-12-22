@@ -8,6 +8,8 @@ import { Map3D, Label, supNum } from './Map3D';
 import { Rot4 } from './rot4';
 import { WHOLES } from './layers/weave';
 import { nearestWhole } from './nest';
+import { supRuns } from '../ui/text';
+import { bearing, roomName } from '../world/names';
 
 // 立体マップ。three.js の描画（Map3D）の上に、注記を 2D キャンバスで重ねる。
 // ズームは「log10(1px あたりのメートル) = Z」をさらに対数にした U = log10(Z + 4) で持つ。
@@ -27,7 +29,6 @@ const GOLD = (a: number) => `rgba(255,214,150,${a})`;
 const COOLC = (a: number) => `rgba(165,204,214,${a})`;
 const FONT = '"Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif JP",serif';
 const SERIF = '"Cormorant Garamond","EB Garamond","Garamond","Times New Roman",serif';
-const MONO = '"Courier New",ui-monospace,monospace';
 const YAW0 = -0.62, PITCH0 = 1.12;
 const LIGHT_LOG = Math.log10(2.998e8);
 
@@ -90,32 +91,6 @@ export class MapView {
   private maxT = -1;
 
   constructor() {
-    const st = document.createElement('style');
-    st.textContent = `
-      #map { position: fixed; inset: 0; z-index: 7; display: none; background: #050403; touch-action: none; }
-      #map.open { display: block; animation: mp-in .6s ease; }
-      @keyframes mp-in { from { opacity: 0 } to { opacity: 1 } }
-      #map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-      #map canvas.hud { cursor: grab; }
-      #map canvas.hud:active { cursor: grabbing; }
-      #map .grp { position: absolute; display: flex; background: rgba(12,11,9,.55); border: 1px solid rgba(236,229,214,.16);
-        border-radius: 3px; backdrop-filter: blur(8px); overflow: hidden; animation: mp-ui 1s ease both .5s; }
-      @keyframes mp-ui { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
-      #map .grp.tr { top: 30px; right: 30px; }
-      #map .grp.br { bottom: 26px; right: 30px; }
-      #map .grp button + button { border-left: 1px solid rgba(236,229,214,.12); }
-      #map .grp button, #map .zb { background: none; border: 0; color: #ece5d6; font: 13px ${FONT}; letter-spacing: .12em;
-        min-width: 54px; height: 40px; padding: 0 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
-        transition: background .2s, color .2s; }
-      #map .grp button:hover, #map .zb:hover { background: rgba(236,229,214,.08); }
-      #map .grp button.on { color: #deac66; background: rgba(222,172,102,.1); }
-      #map svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.4; }
-      #map .zb { position: absolute; bottom: 30px; min-width: 36px; width: 36px; height: 36px; padding: 0; font-size: 20px; font-weight: 300;
-        border: 1px solid rgba(236,229,214,.16); border-radius: 3px; background: rgba(12,11,9,.55); animation: mp-ui 1s ease both .6s; }
-      #map .hint { position: absolute; top: 43px; right: 172px; font: 11px ${FONT}; letter-spacing: .12em; color: rgba(236,229,214,.45); pointer-events: none; }
-      @media (max-width: 699px) { #map .hint { display: none; } #map .zb { bottom: 80px; } }
-    `;
-    document.head.appendChild(st);
     this.el = document.createElement('div');
     this.el.id = 'map';
     this.gl = document.createElement('canvas');
@@ -135,7 +110,7 @@ export class MapView {
       g.className = `grp ${cls}`;
       for (const [k, html, title] of items) {
         const b = document.createElement('button');
-        b.innerHTML = html; b.title = title;
+        b.className = 'btn'; b.innerHTML = html; b.title = title; b.setAttribute('aria-label', title);
         b.addEventListener('click', () => this.action(k));
         g.appendChild(b);
         this.btns[k] = b;
@@ -146,8 +121,9 @@ export class MapView {
     group('br', [['retreat', `${ic.retreat}<span>後退</span>`, 'ゆっくり後退する（R）'], ['home', ic.here, '現在地（0）'], ['max', '全体', '図書館の全体（9）']]);
     for (const [k, t] of [['zin', '+'], ['zout', '−']]) {
       const b = document.createElement('button');
-      b.className = 'zb'; b.textContent = t;
+      b.className = 'btn zb'; b.textContent = t;
       b.title = k === 'zin' ? '近づく（+）' : '離れる（−）';
+      b.setAttribute('aria-label', b.title);
       b.addEventListener('click', () => this.userZoom(k === 'zin' ? -0.05 : 0.05));
       this.el.appendChild(b);
       this.btns[k] = b;
@@ -317,7 +293,7 @@ export class MapView {
   private get ladder() {
     const show = this.W >= 560 && this.Hh >= 420;
     const x = this.W - (this.W < 900 ? 56 : 84);
-    return { show, x, y0: 128, y1: this.Hh - 150 };
+    return { show, x, y0: 142, y1: this.Hh - 156 };
   }
   private ladderY(u: number) { const L = this.ladder; return L.y1 - ((u - this.Umin) / (this.Umax - this.Umin)) * (L.y1 - L.y0); }
   private ladderTo(y: number) { const L = this.ladder; const t = (L.y1 - y) / (L.y1 - L.y0); this.targetU = this.clampU(this.Umin + t * (this.Umax - this.Umin)); }
@@ -424,8 +400,8 @@ export class MapView {
     }
     this.dpr = dpr;
     this.W = w; this.Hh = h;
-    this.btns.zin.style.left = `${w / 2 - this.barW / 2 - 50}px`;
-    this.btns.zout.style.left = `${w / 2 + this.barW / 2 + 14}px`;
+    this.btns.zin.style.left = `${w / 2 - this.barW / 2 - 52}px`;
+    this.btns.zout.style.left = `${w / 2 + this.barW / 2 + 6}px`;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
@@ -441,6 +417,7 @@ export class MapView {
     this.drawWarp(dt);
     this.drawVeil();
     this.drawFrame();
+    this.drawChapterBand();
     this.drawLabels(this.m3!.labels);
     this.drawPreparing(dt);
     this.drawScaleBar();
@@ -465,9 +442,9 @@ export class MapView {
     const W = this.W, H = this.Hh, logW = this.Z + Math.log10(W);
     const a = Math.max(this.m3!.hyperA * 0.85, 0.6 * (1 - clamp01((logW - 2.4) / 0.8)));
     if (a < 0.02) return;
-    this.shade(W / 2, 74, 190, 80, a * 0.8);
+    this.shade(W / 2, 84, 260, 96, a * 0.85);
     if (W < 760) return;
-    this.shade(170, 170, 330, 230, a);
+    this.shade(190, 190, 390, 270, a);
     this.shade(W - 60, H * 0.5, 130, H * 0.46, a * 0.75);
     this.shade(W - 270, 50, 240, 34, a * 0.6);
   }
@@ -476,9 +453,9 @@ export class MapView {
     const wait = !this.m3!.hiveReady && this.openAge > 0.6 && Math.log10(P / 2.4) > this.Z;
     this.prepA += ((wait ? 1 : 0) - this.prepA) * (1 - Math.exp(-dt * 4));
     if (this.prepA < 0.02) return;
-    const c = this.ctx, cx = this.W / 2, cy = this.Hh / 2 + 46, w = 90;
+    const c = this.ctx, cx = this.W / 2, cy = this.Hh / 2 + (this.W < 700 || this.Hh < 900 ? -110 : 46), w = 90;
     c.save(); c.globalAlpha = this.prepA;
-    c.font = `12px ${FONT}`; c.fillStyle = INK(0.8); c.textBaseline = 'alphabetic';
+    c.font = `14px ${FONT}`; c.fillStyle = INK(0.8); c.textBaseline = 'alphabetic';
     spacedC(c, '図面を広げています', cx, cy, 4);
     c.strokeStyle = INK(0.18); c.lineWidth = 1;
     c.beginPath(); c.moveTo(cx - w, cy + 16.5); c.lineTo(cx + w, cy + 16.5); c.stroke();
@@ -517,27 +494,31 @@ export class MapView {
     // 縁を暗くして、注記を読みやすく（映画の画面のように）
     {
       const sl = c.createLinearGradient(0, 0, Math.min(520, W * 0.4), 0);
-      sl.addColorStop(0, `rgba(3,2,1,${0.62 * a})`); sl.addColorStop(1, 'rgba(3,2,1,0)');
+      sl.addColorStop(0, `rgba(3,2,1,${0.82 * a})`); sl.addColorStop(1, 'rgba(3,2,1,0)');
       c.fillStyle = sl; c.fillRect(0, 0, Math.min(520, W * 0.4), H);
       const sr = c.createLinearGradient(W, 0, W - Math.min(300, W * 0.3), 0);
-      sr.addColorStop(0, `rgba(3,2,1,${0.6 * a})`); sr.addColorStop(1, 'rgba(3,2,1,0)');
+      sr.addColorStop(0, `rgba(3,2,1,${0.78 * a})`); sr.addColorStop(1, 'rgba(3,2,1,0)');
       c.fillStyle = sr; c.fillRect(W - Math.min(300, W * 0.3), 0, Math.min(300, W * 0.3), H);
       const st = c.createLinearGradient(0, 0, 0, 170);
-      st.addColorStop(0, `rgba(3,2,1,${0.5 * a})`); st.addColorStop(1, 'rgba(3,2,1,0)');
+      st.addColorStop(0, `rgba(3,2,1,${0.72 * a})`); st.addColorStop(1, 'rgba(3,2,1,0)');
       c.fillStyle = st; c.fillRect(0, 0, W, 170);
       const sb = c.createLinearGradient(0, H, 0, H - 150);
-      sb.addColorStop(0, `rgba(3,2,1,${0.55 * a})`); sb.addColorStop(1, 'rgba(3,2,1,0)');
+      sb.addColorStop(0, `rgba(3,2,1,${0.72 * a})`); sb.addColorStop(1, 'rgba(3,2,1,0)');
       c.fillStyle = sb; c.fillRect(0, H - 150, W, 150);
     }
-    const m = 16, k = 22 * a;
-    c.strokeStyle = INK(0.32 * a); c.lineWidth = 1;
-    c.beginPath();
+    const m = 16, k = 46 * a, cut = 11;
     for (const [x, y, sx, sy] of [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]]) {
-      c.moveTo(x + 0.5, y + sy * k + 0.5); c.lineTo(x + 0.5, y + 0.5); c.lineTo(x + sx * k + 0.5, y + 0.5);
+      // 隅を六角形の角度で落とした、二重の罫
+      for (const [d, al] of [[0, 0.62], [5, 0.24]]) {
+        c.strokeStyle = GOLD(al * a); c.lineWidth = 1;
+        c.beginPath();
+        c.moveTo(x + sx * d + 0.5, y + sy * (k + cut) + 0.5); c.lineTo(x + sx * d + 0.5, y + sy * (cut * 1.73 + d * 0.4) + 0.5);
+        c.lineTo(x + sx * (cut + d * 0.4) + 0.5, y + sy * d + 0.5); c.lineTo(x + sx * (k + cut) * 1.6 + 0.5, y + sy * d + 0.5);
+        c.stroke();
+      }
     }
-    c.stroke();
     // 上下の縁の目盛り（中央が細かい）
-    c.strokeStyle = INK(0.12 * a);
+    c.strokeStyle = GOLD(0.34 * a);
     c.beginPath();
     for (let i = -12; i <= 12; i++) {
       const x = Math.round(W / 2 + i * 14) + 0.5, l = i % 4 === 0 ? 6 : 3;
@@ -554,22 +535,29 @@ export class MapView {
 
   private drawLabels(labels: Label[]) {
     const c = this.ctx;
-    const ia = this.intro(0.5);
+    const ia = this.intro(0.5), age = this.time - this.actT;
+    const chap = smooth(0, 0.4, age) * (1 - smooth(3.6, 4.6, age));
     for (const l of labels) {
-      const la = l.a * ia;
+      // 章の題が出ているあいだ、題の上にかかる札は退く
+      const under = Math.abs(l.x - this.W / 2) < 460 && l.y > this.chapterY - this.chapterSize * 2 && l.y < this.chapterY + 110;
+      const la = l.a * ia * (under ? 1 - chap : 1);
       if (la < 0.01) continue;
+      if (l.kind === 'land') this.shade(l.x, l.y - 34, 96, 34, la * 0.7);
+      else if (l.kind === 'block') this.shade(l.x + 100, l.y - 14, 150, 38, la * 0.75);
+      else if (l.kind === 'universe') this.shade(l.x - 80, l.y + 78, 150, 40, la * 0.8);
+      else if (l.kind === 'player' && l.text) this.shade(l.x + 130, l.y - 28, 170, 42, la * 0.8);
       if (l.kind === 'land') {
         c.strokeStyle = COOLC(0.5 * la); c.lineWidth = 0.6;
         c.beginPath(); c.moveTo(l.x, l.y - 4); c.lineTo(l.x, l.y - 18); c.stroke();
-        c.fillStyle = COOLC(0.95 * la); c.font = `12px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'bottom';
+        c.fillStyle = COOLC(0.95 * la); c.font = `14px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'bottom';
         spacedC(c, l.text, l.x, l.y - 34, 2);
-        if (l.sub) { c.fillStyle = COOLC(0.6 * la); c.font = `10px ${FONT}`; c.fillText(l.sub, l.x, l.y - 21); }
+        if (l.sub) { c.fillStyle = COOLC(0.6 * la); c.font = `12px ${FONT}`; txt(c, l.sub, l.x, l.y - 21); }
       } else if (l.kind === 'block') {
         c.strokeStyle = GOLD(0.5 * la); c.lineWidth = 0.7;
         c.beginPath(); c.moveTo(l.x + 2, l.y - 2); c.lineTo(l.x + 14, l.y - 14); c.lineTo(l.x + 120, l.y - 14); c.stroke();
-        c.fillStyle = GOLD(0.92 * la); c.font = `12px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'bottom';
-        c.fillText(l.text, l.x + 16, l.y - 18);
-        if (l.sub) { c.fillStyle = INK(0.5 * la); c.font = `10px ${FONT}`; c.textBaseline = 'top'; c.fillText(l.sub, l.x + 16, l.y - 9); }
+        c.fillStyle = GOLD(0.92 * la); c.font = `14px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'bottom';
+        txt(c, l.text, l.x + 16, l.y - 18);
+        if (l.sub) { c.fillStyle = INK(0.5 * la); c.font = `12px ${FONT}`; c.textBaseline = 'top'; txt(c, l.sub, l.x + 16, l.y - 9); }
       } else if (l.kind === 'universe') {
         // 点になった宇宙: 引き出し線つきの丸
         const r = Math.max(3.5, Math.min(l.r ?? 0, 40));
@@ -578,19 +566,19 @@ export class MapView {
         const ex = l.x - 120, ey = l.y + 78;
         c.strokeStyle = COOLC(0.5 * la);
         c.beginPath(); c.moveTo(l.x - r * 0.7, l.y + r * 0.7); c.lineTo(ex + 40, ey); c.lineTo(ex - 60, ey); c.stroke();
-        c.fillStyle = COOLC(0.95 * la); c.font = `12px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'bottom';
-        c.fillText(l.text, ex - 60, ey - 4);
-        c.fillStyle = COOLC(0.65 * la); c.font = `10px ${FONT}`; c.textBaseline = 'top';
-        c.fillText(l.sub ?? '', ex - 60, ey + 4);
+        c.fillStyle = COOLC(0.95 * la); c.font = `14px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'bottom';
+        txt(c, l.text, ex - 60, ey - 4);
+        c.fillStyle = COOLC(0.65 * la); c.font = `12px ${FONT}`; c.textBaseline = 'top';
+        txt(c, l.sub ?? '', ex - 60, ey + 4);
       } else if (l.kind === 'player' && l.text) {
         c.strokeStyle = INK(0.55 * la); c.lineWidth = 0.7;
         c.beginPath(); c.moveTo(l.x + 8, l.y - 8); c.lineTo(l.x + 30, l.y - 30); c.lineTo(l.x + 150, l.y - 30); c.stroke();
-        c.fillStyle = INK(0.95 * la); c.font = `12px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'bottom';
+        c.fillStyle = INK(0.95 * la); c.font = `14px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'bottom';
         spaced(c, l.text, l.x + 34, l.y - 34, 1.5);
-        c.fillStyle = INK(0.5 * la); c.font = `10px ${FONT}`; c.textBaseline = 'top';
+        c.fillStyle = INK(0.5 * la); c.font = `12px ${FONT}`; c.textBaseline = 'top';
         const roomsPerPx = this.Z - Math.log10(P);
-        if (roomsPerPx > 0.3) c.fillText(`画面の 1 画素 ≈ ${sci(roomsPerPx)} 室ぶんの幅`, l.x + 34, l.y - 26);
-        else c.fillText(`第 ${this.player.floor} 階　·　回廊 ${this.player.q}　·　室 ${this.player.r}`, l.x + 34, l.y - 26);
+        if (roomsPerPx > 0.3) txt(c, `画面の 1 画素 ≈ ${sci(roomsPerPx)} 室ぶんの幅`, l.x + 34, l.y - 26);
+        else txt(c, bearing(this.player.q, this.player.r, this.player.floor) || 'The First Hexagon', l.x + 34, l.y - 26);
       } else if (l.kind === 'floors') {
         this.drawFloors(l, la);
       } else if (l.kind === 'whole') {
@@ -628,7 +616,7 @@ export class MapView {
       c.beginPath(); c.moveTo(x, y); c.lineTo(x + len, y); c.stroke();
       if (k === 0) this.shade(x + 78, y, 92, 24, f * 0.9);
       c.font = `${k === 0 ? 13 : 10}px ${FONT}`; c.fillStyle = k === 0 ? GOLD(1 * f) : COOLC(0.95 * f);
-      if (k === 0) spaced(c, `第 ${n} 階`, x + len + 8, y + 0.5, 1.5); else c.fillText(`${n}`, x + len + 6, y + 0.5);
+      if (k === 0) spaced(c, `第 ${n} 階`, x + len + 8, y + 0.5, 1.5); else txt(c, `${n}`, x + len + 6, y + 0.5);
     }
   }
 
@@ -643,7 +631,7 @@ export class MapView {
     this.shade(x + 30 + w / 2, y - 28, w * 0.8, 44, a);
     c.textAlign = 'left'; c.textBaseline = 'bottom';
     c.fillStyle = INK(0.96 * a); c.font = `${this.W < 700 ? 12 : 14}px ${FONT}`; spaced(c, l.text, x + 30, y - 31, 1.5);
-    c.fillStyle = GOLD(0.75 * a); c.font = `11px ${FONT}`; c.textBaseline = 'top'; c.fillText(l.sub ?? '', x + 30, y - 20);
+    c.fillStyle = GOLD(0.75 * a); c.font = `13px ${FONT}`; c.textBaseline = 'top'; txt(c, l.sub ?? '', x + 30, y - 20);
   }
 
   /** 第Ⅶ層: あなたの室の印 */
@@ -658,16 +646,16 @@ export class MapView {
     c.closePath(); c.stroke();
     c.strokeStyle = GOLD(0.5 * a); c.lineWidth = 0.7;
     c.beginPath(); c.moveTo(l.x + s * 9, l.y - 9); c.lineTo(l.x + s * 26, l.y - 26); c.lineTo(l.x + s * 110, l.y - 26); c.stroke();
-    c.fillStyle = INK(0.95 * a); c.font = `12px ${FONT}`; c.textBaseline = 'bottom'; c.textAlign = 'left';
+    c.fillStyle = INK(0.95 * a); c.font = `14px ${FONT}`; c.textBaseline = 'bottom'; c.textAlign = 'left';
     spaced(c, l.text, s > 0 ? l.x + 30 : l.x - 108, l.y - 30, 1.5);
   }
 
   /** 第Ⅶ層: 四次元の回転の目盛り。二周で一回り */
   private drawDial() {
-    const a = smooth(0.35, 0.95, this.m3?.whole ?? 0) * smooth(0.5, 1, this.m3?.hyperA ?? 0) * this.intro(0.6);
+    const a = smooth(0.35, 0.95, this.m3?.whole ?? 0) * smooth(0.5, 1, this.m3?.hyperA ?? 0) * this.intro(0.6) * smooth(3.6, 4.6, this.time - this.actT);
     if (a < 0.01 || this.W < 340) return;
     const narrow = this.W < 700;
-    const c = this.ctx, cx = this.W / 2, cy = narrow ? 176 : this.Hh - 186 + (this.maxT >= 0 ? 56 * smooth(1, 2.6, this.time - this.maxT) : 0);
+    const c = this.ctx, cx = this.W / 2, cy = narrow ? 226 : this.Hh - 186 + (this.maxT >= 0 ? 56 * smooth(1, 2.6, this.time - this.maxT) : 0);
     const deg = this.rot4.degrees, turn = (deg / 360) * Math.PI * 2;
     c.save(); c.globalAlpha = a;
     // 文字が像に沈まないよう、下に薄い影を敷く
@@ -684,19 +672,19 @@ export class MapView {
     const rr = deg > 360 ? 21 : 15;
     c.fillStyle = GOLD(1); c.beginPath(); c.arc(cx + Math.sin(turn) * rr, cy - Math.cos(turn) * rr, 2.6, 0, Math.PI * 2); c.fill();
     c.textBaseline = 'middle'; c.textAlign = 'right';
-    c.font = `10px ${FONT}`; c.fillStyle = INK(0.5); c.fillText('四次元の回転', cx - 36, cy);
+    c.font = `12px ${FONT}`; c.fillStyle = INK(0.8); txt(c, '四次元の回転', cx - 36, cy);
     c.textAlign = 'left'; c.font = `16px ${SERIF}`; c.fillStyle = INK(0.92);
-    c.fillText(`${Math.round(deg)}°`, cx + 34, cy + 0.5);
-    const w = c.measureText('720°').width;
-    c.font = `10px ${FONT}`; c.fillStyle = INK(0.4); c.fillText('/ 720°', cx + 40 + w, cy + 1);
+    txt(c, `${Math.round(deg)}°`, cx + 34, cy + 0.5);
+    const w = txtW(c, '720°');
+    c.font = `12px ${FONT}`; c.fillStyle = INK(0.7); txt(c, '/ 720°', cx + 40 + w, cy + 1);
     // ひとこと
     const x = this.rot4.crossed, since = x ? this.time - x.t : 99;
     const msg = x && since < 7 ? (x.half ? '一周した。なのに、あなたの室はちょうど反対側にいる。' : '二周して、ようやく元に戻った。')
       : this.rot4.touched ? '' : ['これが全体に見える。けれど、まだ引ける。', 'これも、全体ではなかった。', 'ドラッグで回す。ただし、これは三次元の回転ではない。'][nearestWhole(this.m3?.G ?? 0) - 1];
     if (msg) {
       c.globalAlpha = a * (x && since < 7 ? smooth(0, 0.6, since) * (1 - smooth(5.8, 7, since)) : 0.8);
-      c.textAlign = 'center'; c.font = `12px ${FONT}`; c.fillStyle = INK(0.85);
-      c.fillText(msg, cx, cy + (narrow ? 42 : -40));
+      c.textAlign = 'center'; c.font = `14px ${FONT}`; c.fillStyle = INK(0.85);
+      txt(c, msg, cx, cy + (narrow ? 42 : -40));
     }
     c.restore();
   }
@@ -706,12 +694,12 @@ export class MapView {
     const m = 70;
     const inside = l.a > 0.5 && !l.behind && l.x > m && l.x < this.W - m && l.y > m && l.y < this.Hh - m;
     const blink = 0.6 + 0.4 * Math.sin(this.time * 3.3);
-    c.font = `11px ${FONT}`; c.textBaseline = 'bottom';
+    c.font = `13px ${FONT}`; c.textBaseline = 'bottom';
     if (inside) {
       c.fillStyle = COOLC(0.95); c.textAlign = 'left';
-      c.fillText('見つけた本', l.x + 16, l.y - 8);
-      c.fillStyle = COOLC(0.6); c.font = `10px ${FONT}`; c.textBaseline = 'top';
-      c.fillText(t.floorText, l.x + 16, l.y + 2);
+      txt(c, '見つけた本', l.x + 16, l.y - 8);
+      c.fillStyle = COOLC(0.6); c.font = `12px ${FONT}`; c.textBaseline = 'top';
+      txt(c, t.floorText, l.x + 16, l.y + 2);
       return;
     }
     const cx = this.W / 2, cy = this.Hh / 2;
@@ -726,9 +714,9 @@ export class MapView {
     c.restore();
     c.fillStyle = COOLC(0.9); c.textAlign = ex > cx ? 'right' : 'left';
     const lx = ex - Math.cos(ang) * 32, ly = ey - Math.sin(ang) * 32;
-    c.fillText(`見つけた本まで ${lengthText(t.ld)}`, lx, ly - 4);
-    c.fillStyle = COOLC(0.55); c.font = `10px ${FONT}`; c.textBaseline = 'top';
-    c.fillText(t.floorText, lx, ly + 2);
+    txt(c, `見つけた本まで ${lengthText(t.ld)}`, lx, ly - 4);
+    c.fillStyle = COOLC(0.55); c.font = `12px ${FONT}`; c.textBaseline = 'top';
+    txt(c, t.floorText, lx, ly + 2);
   }
 
   /** 画面上部中央: 画面の幅を大きな数字で。指数は回転する数字盤 */
@@ -740,30 +728,30 @@ export class MapView {
     const narrow = this.W < 700;
     c.save(); c.globalAlpha = fa;
     const cx = this.W / 2;
-    const y0 = narrow ? 92 : 40;
+    const y0 = narrow ? 134 : 48;
     c.textAlign = 'center'; c.textBaseline = 'alphabetic';
-    c.fillStyle = INK(0.45); c.font = `10px ${FONT}`;
-    spacedC(c, '画面の幅', cx, y0, 6);
-    const big = narrow ? 30 : 42;
-    const yb = y0 + big + 6;
+    c.fillStyle = AMB(0.95); c.font = `13px ${FONT}`;
+    spacedC(c, '画面の幅', cx, y0, 5);
+    const big = narrow ? 32 : 56;
+    const yb = y0 + big + 4;
     if (logW < 24) {
       c.fillStyle = INK(0.97); c.font = `300 ${big}px ${FONT}`;
-      c.fillText(lengthText(logW), cx, yb);
+      txt(c, lengthText(logW), cx, yb);
     } else {
       // 10^N m: 指数 N は桁ごとに回る
       c.font = `300 ${big}px ${FONT}`;
-      const wMain = c.measureText('10').width;
+      const wMain = txtW(c, '10');
       const es = big * 0.56;
       const wExp = this.odometerWidth(logW, es);
       c.font = `${big * 0.42}px ${FONT}`;
-      const wUnit = c.measureText(' m').width;
+      const wUnit = txtW(c, ' m');
       let x = cx - (wMain + wExp + wUnit + 4) / 2;
       c.textAlign = 'left';
-      c.fillStyle = INK(0.97); c.font = `300 ${big}px ${FONT}`; c.fillText('10', x, yb); x += wMain + 2;
+      c.fillStyle = INK(0.97); c.font = `300 ${big}px ${FONT}`; txt(c, '10', x, yb); x += wMain + 2;
       const hot = Math.min(1, this.warp * 1.4);
       const col = hot > 0.05 ? `rgba(255,${Math.round(232 - 50 * hot)},${Math.round(200 - 100 * hot)},0.98)` : INK(0.97);
       this.odometer(logW, x, yb - big * 0.5, es, col); x += wExp + 2;
-      c.fillStyle = INK(0.65); c.font = `${big * 0.42}px ${FONT}`; c.fillText(' m', x, yb);
+      c.fillStyle = INK(0.65); c.font = `${big * 0.42}px ${FONT}`; txt(c, ' m', x, yb);
       c.textAlign = 'center';
     }
     // 比較の一行
@@ -777,8 +765,8 @@ export class MapView {
       const ratio = Math.pow(10, logW - best.log);
       cmp = ratio < 1.5 ? `≈ ${best.name}の大きさ` : `≈ ${best.name}の ${ratio < 100 ? ratio.toFixed(1) : Math.round(ratio).toLocaleString('en-US')} 倍`;
     }
-    c.fillStyle = INK(0.62); c.font = `12px ${FONT}`;
-    c.fillText(cmp, cx, yb + 24);
+    c.fillStyle = INK(0.8); c.font = `${narrow ? 13 : 15}px ${FONT}`;
+    txt(c, cmp, cx, yb + 29);
     c.restore();
   }
 
@@ -788,7 +776,7 @@ export class MapView {
     const n = Math.floor(v);
     const digits = String(n).length;
     c.font = `${size}px ${FONT}`;
-    const dw = c.measureText('0').width, cw = c.measureText(',').width;
+    const dw = txtW(c, '0'), cw = txtW(c, ',');
     const h = size * 1.05;
     c.save();
     c.fillStyle = col; c.textAlign = 'left'; c.textBaseline = 'middle';
@@ -801,11 +789,11 @@ export class MapView {
       c.save();
       c.beginPath(); c.rect(xx - 1, yMid - h / 2, dw + 2, h); c.clip();
       const y = yMid - roll * h;
-      c.fillText(String(d), xx, y);
-      c.fillText(String((d + 1) % 10), xx, y + h);
+      txt(c, String(d), xx, y);
+      txt(c, String((d + 1) % 10), xx, y + h);
       c.restore();
       xx += dw;
-      if (i > 0 && i % 3 === 0) { c.fillText(',', xx, yMid); xx += cw; }
+      if (i > 0 && i % 3 === 0) { txt(c, ',', xx, yMid); xx += cw; }
     }
     c.restore();
   }
@@ -813,7 +801,7 @@ export class MapView {
     const c = this.ctx;
     c.font = `${size}px ${FONT}`;
     const n = String(Math.floor(v)).length;
-    return n * c.measureText('0').width + Math.floor((n - 1) / 3) * c.measureText(',').width;
+    return n * txtW(c, '0') + Math.floor((n - 1) / 3) * txtW(c, ',');
   }
 
   /** 宇宙を越えたら出る、桁数の一直線。人から宇宙までの 27 桁が、どれほど小さいか */
@@ -824,18 +812,19 @@ export class MapView {
     const c = this.ctx;
     const x0 = Math.max(40, this.W / 2 - 360), x1 = Math.min(this.W - 160, this.W / 2 + 360);
     if (x1 - x0 < 240) return;
-    const y = this.Hh - 112;
+    const y = this.Hh - 120;
     const max = LOG_LIB_X;
     const X = (d: number) => x0 + (d / max) * (x1 - x0);
     c.save();
     c.globalAlpha = a;
-    c.strokeStyle = INK(0.3); c.lineWidth = 0.6;
+    this.shade((x0 + x1) / 2, y - 4, (x1 - x0) * 0.62, 46, 0.9);
+    c.strokeStyle = INK(0.5); c.lineWidth = 1;
     c.beginPath(); c.moveTo(x0, y); c.lineTo(x1, y); c.stroke();
-    c.font = `9px ${MONO}`; c.fillStyle = INK(0.4); c.textAlign = 'center'; c.textBaseline = 'top';
+    c.font = `11px ${FONT}`; c.fillStyle = INK(0.68); c.textAlign = 'center'; c.textBaseline = 'top';
     for (let d = 0; d <= max; d += 100000) {
       const x = X(d);
       c.beginPath(); c.moveTo(x, y - 3); c.lineTo(x, y + 3); c.stroke();
-      c.fillText(d === 0 ? '10⁰' : `10${supNum(d)}`, x, y + 7);
+      txt(c, d === 0 ? '10⁰' : `10${supNum(d)}`, x, y + 9);
     }
     // 既知のすべて（人〜宇宙）
     const xu = X(UNIVERSE_LOG);
@@ -843,16 +832,16 @@ export class MapView {
     c.beginPath(); c.moveTo(x0, y); c.lineTo(Math.max(x0 + 1, xu), y); c.stroke();
     c.lineWidth = 0.6;
     c.beginPath(); c.moveTo(x0, y - 2); c.lineTo(x0 + 6, y - 18); c.lineTo(x0 + 26, y - 18); c.stroke();
-    c.fillStyle = COOLC(0.9); c.textAlign = 'left'; c.textBaseline = 'bottom'; c.font = `10px ${FONT}`;
-    c.fillText(`人から観測可能な宇宙まで 27 桁 ── この線の ${(27 / max * 100).toFixed(4)}%`, x0 + 30, y - 12);
+    c.fillStyle = COOLC(0.9); c.textAlign = 'left'; c.textBaseline = 'bottom'; c.font = `12px ${FONT}`;
+    txt(c, `人から観測可能な宇宙まで 27 桁 ── この線の ${(27 / max * 100).toFixed(4)}%`, x0 + 30, y - 12);
     // 現在
     const xc = X(Math.min(max, logW));
     c.strokeStyle = AMB(0.9); c.lineWidth = 2;
     c.beginPath(); c.moveTo(xu, y); c.lineTo(xc, y); c.stroke();
     c.fillStyle = GOLD(0.95);
     c.beginPath(); c.moveTo(xc, y - 3); c.lineTo(xc - 4.5, y - 10); c.lineTo(xc + 4.5, y - 10); c.closePath(); c.fill();
-    c.fillStyle = INK(0.5); c.textAlign = 'right'; c.font = `10px ${FONT}`;
-    c.fillText(`図書館の一辺 10${supNum(Math.floor(max))} m`, x1, y - 12);
+    c.fillStyle = INK(0.75); c.textAlign = 'right'; c.font = `12px ${FONT}`;
+    txt(c, `図書館の一辺 10${supNum(Math.floor(max))} m`, x1, y - 12);
     c.restore();
   }
 
@@ -863,18 +852,22 @@ export class MapView {
     if (a <= 0) return;
     const Z = this.Z;
     const logW = Z + Math.log10(this.W);
-    const cx = this.W / 2, by = this.Hh - (this.W < 700 ? 98 : 48);   // 狭い画面では、右下のボタンと重ならないように一段上へ
+    const cx = this.W / 2, by = this.Hh - (this.W < 700 ? 100 : 54);   // 狭い画面では、右下のボタンと重ならないように一段上へ
     const bw = this.barW;
     c.save(); c.globalAlpha = a;
-    c.fillStyle = 'rgba(12,11,9,.55)'; c.strokeStyle = INK(0.16); c.lineWidth = 1;
-    c.beginPath(); c.roundRect(cx - bw / 2 + 0.5, by - 18 + 0.5, bw, 36, 3); c.fill(); c.stroke();
+    c.fillStyle = 'rgba(13,10,7,.86)'; c.strokeStyle = GOLD(0.42); c.lineWidth = 1;
+    {
+      const l = cx - bw / 2 + 0.5, rr = cx + bw / 2 - 0.5, n = 9;
+      c.beginPath(); c.moveTo(l, by); c.lineTo(l + n, by - 19.5); c.lineTo(rr - n, by - 19.5); c.lineTo(rr, by); c.lineTo(rr - n, by + 19.5); c.lineTo(l + n, by + 19.5); c.closePath();
+      c.fill(); c.stroke();
+    }
     if (logW < 28) {
       // ├── 10 m ──┤
       const nl = niceLength(Z + Math.log10(Math.min(90, bw * 0.4)));
       const len = Math.pow(10, nl - Z);
       const label = lengthText(nl);
-      c.font = `12px ${FONT}`; c.textBaseline = 'middle';
-      const tw = c.measureText(label).width;
+      c.font = `14px ${FONT}`; c.textBaseline = 'middle';
+      const tw = txtW(c, label);
       const half = len / 2 + tw / 2 + 8;
       c.strokeStyle = INK(0.75); c.lineWidth = 1;
       c.beginPath();
@@ -884,12 +877,12 @@ export class MapView {
       c.moveTo(cx + half, by - 4); c.lineTo(cx + half, by + 4);
       c.stroke();
       c.fillStyle = INK(0.9); c.textAlign = 'center';
-      c.fillText(label, cx, by + 1);
+      txt(c, label, cx, by + 1);
     } else {
       // 長さの物差しは意味を失う。かわりに縮尺の比
-      c.font = `11px ${FONT}`; c.textBaseline = 'middle'; c.textAlign = 'center';
+      c.font = `13px ${FONT}`; c.textBaseline = 'middle'; c.textAlign = 'center';
       c.fillStyle = INK(0.7);
-      c.fillText(`縮尺　${ratioText(Z)}`, cx, by + 1);
+      txt(c, `縮尺　${ratioText(Z)}`, cx, by + 1);
     }
     c.restore();
   }
@@ -932,24 +925,24 @@ export class MapView {
       c.beginPath(); c.moveTo(x + 5, Math.round(ya) + 0.5); c.lineTo(x + 12, Math.round(ya) + 0.5); c.stroke();
       const ym = (ya + Math.max(top, yb)) / 2;
       if (ya - yb > 14) {
-        c.font = `${on ? 12 : 10}px ${SERIF}`; c.textAlign = 'left'; c.textBaseline = 'middle';
-        c.fillStyle = on ? GOLD(0.95) : INK(0.4);
-        c.fillText(ACTS[i].n, x + 16, ym);
+        c.font = `${on ? 17 : 13}px ${SERIF}`; c.textAlign = 'left'; c.textBaseline = 'middle';
+        c.fillStyle = on ? GOLD(1) : INK(0.62);
+        txt(c, ACTS[i].n, x + 16, ym);
       }
     }
     // 目印の名（左側）。重なるものは省く
-    c.font = `10px ${FONT}`; c.textAlign = 'right'; c.textBaseline = 'middle';
+    c.font = `12px ${FONT}`; c.textAlign = 'right'; c.textBaseline = 'middle';
     let lastY = 1e9;
     const marks: [string, number][] = [['人', LANDMARKS[0].log], ['閲覧室', LANDMARKS[1].log], ['都市', LANDMARKS[3].log], ['地球', LANDMARKS[4].log],
       ['太陽系', LANDMARKS[6].log], ['銀河', LANDMARKS[8].log], ['観測可能な宇宙', UNIVERSE_LOG], ['プランクの入れ子', UNIVERSE_LOG + NEST],
       ['10¹⁰⁰⁰ m', 1000], ['10¹⁰⁰⁰⁰ m', 10000], ['10¹⁰⁰⁰⁰⁰ m', 100000], ['図書館の一辺', LOG_LIB_X]];
     for (const [name, lg] of marks) {
       const y = this.ladderY(Math.min(this.Umax, this.uForW(lg)));
-      if (y < top || Math.abs(lastY - y) < 13) continue;
+      if (y < top || Math.abs(lastY - y) < 15) continue;
       lastY = y;
-      const near = Math.abs(y - yc) < 9;
-      c.fillStyle = near ? INK(0) : INK(lg <= UNIVERSE_LOG ? 0.5 : 0.36);
-      c.fillText(name, x - 10, y);
+      const near = Math.abs(y - yc) < 13;
+      c.fillStyle = near ? INK(0) : INK(lg <= UNIVERSE_LOG ? 0.8 : 0.66);
+      txt(c, name, x - 10, y);
       c.strokeStyle = INK(0.3);
       c.beginPath(); c.moveTo(x - 6, Math.round(y) + 0.5); c.lineTo(x - 1, Math.round(y) + 0.5); c.stroke();
     }
@@ -974,15 +967,16 @@ export class MapView {
     // 現在地: 菱形と、横へ伸びる指示線
     if (yc >= top) {
       c.fillStyle = GOLD(1);
-      c.beginPath(); c.moveTo(x + 0.5, yc - 5); c.lineTo(x + 5.5, yc); c.lineTo(x + 0.5, yc + 5); c.lineTo(x - 4.5, yc); c.closePath(); c.fill();
+      c.beginPath(); c.closePath(); hexPath(c, x + 0.5, yc, 7); c.fill();
+      c.strokeStyle = GOLD(0.5); c.lineWidth = 1; hexPath(c, x + 0.5, yc, 11.5); c.stroke();
       c.strokeStyle = GOLD(0.6); c.lineWidth = 1;
-      c.beginPath(); c.moveTo(x - 8, Math.round(yc) + 0.5); c.lineTo(x - 22, Math.round(yc) + 0.5); c.stroke();
+      c.beginPath(); c.moveTo(x - 11, Math.round(yc) + 0.5); c.lineTo(x - 22, Math.round(yc) + 0.5); c.stroke();
       const logW = this.Z + Math.log10(this.W);
-      c.font = `10px ${MONO}`; c.fillStyle = GOLD(0.9); c.textAlign = 'right'; c.textBaseline = 'middle';
-      c.fillText(logW < 24 ? lengthText(logW) : `10^${Math.floor(logW).toLocaleString('en-US')}`, x - 26, yc);
+      c.font = `12px ${FONT}`; c.fillStyle = GOLD(0.9); c.textAlign = 'right'; c.textBaseline = 'middle';
+      txt(c, logW < 24 ? lengthText(logW) : `10${supNum(Math.floor(logW))} m`, x - 26, yc);
     }
     // 上下の見出し
-    c.font = `9px ${FONT}`; c.textAlign = 'center'; c.fillStyle = INK(0.38);
+    c.font = `11px ${FONT}`; c.textAlign = 'center'; c.fillStyle = INK(0.7);
     c.textBaseline = 'bottom'; spacedC(c, '全体', x, y0 - 12, 3);
     c.textBaseline = 'top'; spacedC(c, '一室', x, y1 + 12, 3);
     c.restore();
@@ -1001,34 +995,40 @@ export class MapView {
     const a0 = this.intro(0.2);
     if (a0 <= 0) return;
     c.save(); c.globalAlpha = a0;
-    c.textAlign = 'left'; c.textBaseline = 'alphabetic';
-    c.font = `10px ${FONT}`; c.fillStyle = AMB(0.95);
-    spaced(c, 'バベルの図書館　立体図', x, 46, 3);
-    c.font = `300 ${narrow ? 20 : 24}px ${FONT}`; c.fillStyle = INK(0.96);
-    c.fillText(`六角形　${this.player.q} · ${this.player.r}`, x, 80);
-    // いまの層
     const act = ACTS[this.act];
-    c.font = `11px ${SERIF}`; c.fillStyle = GOLD(0.9);
-    c.fillText(act.n, x, 102);
-    c.font = `11px ${FONT}`; c.fillStyle = INK(0.75);
-    spaced(c, `第${['一', '二', '三', '四', '五', '六', '七'][this.act]}層　${act.title}`, x + 18, 102, 1.5);
+    c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+    c.font = `13px ${FONT}`; c.fillStyle = AMB(0.95);
+    spaced(c, 'バベルの図書館　立体図', x, 52, 2);
+    c.font = `300 ${narrow ? 22 : 32}px ${FONT}`; c.fillStyle = INK(0.98);
+    txt(c, act.title, x, narrow ? 82 : 94);
+    {
+      const tw = txtW(c, act.title);
+      c.font = `13px ${FONT}`; c.fillStyle = GOLD(0.95);
+      spaced(c, `第${['一', '二', '三', '四', '五', '六', '七'][this.act]}層`, x + tw + 16, narrow ? 82 : 93, 1.5);
+      // 七つの層。通りすぎた層には灯りがともる
+      for (let k = 0; k < ACTS.length; k++) {
+        hexPath(c, x + 6 + k * 19, narrow ? 100 : 117, 5.5);
+        if (k <= this.act) { c.fillStyle = k === this.act ? GOLD(1) : AMB(0.5); c.fill(); }
+        else { c.strokeStyle = INK(0.4); c.lineWidth = 1; c.stroke(); }
+      }
+    }
     if (narrow) { c.restore(); this.drawCorner(x); return; }
-    let y = 136;
+    let y = 158;
     let i = 0;
     const row = (k: string, v: string, a = 0.9) => {
       const ra = this.intro(0.35 + i * 0.07); i++;
-      if (ra <= 0) { y += 22; return; }
+      if (ra <= 0) { y += 27; return; }
       c.globalAlpha = a0 * ra;
-      const RW = 320;
-      c.strokeStyle = INK(0.08); c.lineWidth = 1;
-      c.beginPath(); c.moveTo(x, y + 7.5); c.lineTo(x + RW, y + 7.5); c.stroke();
-      c.font = `11px ${FONT}`; c.fillStyle = AMB(0.85); c.fillText(k, x, y);
-      const kw = c.measureText(k).width;
-      c.fillStyle = INK(a); c.font = `12px ${FONT}`;
+      const RW = this.W >= 1100 ? 446 : 372;
+      c.strokeStyle = GOLD(0.16); c.lineWidth = 1;
+      c.beginPath(); c.moveTo(x, y + 8.5); c.lineTo(x + RW, y + 8.5); c.stroke();
+      c.font = `13px ${FONT}`; c.fillStyle = AMB(0.85); txt(c, k, x, y);
+      const kw = txtW(c, k);
+      c.fillStyle = INK(a); c.font = `14px ${FONT}`;
       // 長い値は右揃えをやめ、見出しのすぐ後ろから
-      if (kw + c.measureText(v).width + 16 > RW) c.fillText(v, x + kw + 12, y);
-      else { c.textAlign = 'right'; c.fillText(v, x + RW, y); c.textAlign = 'left'; }
-      y += 22;
+      if (kw + txtW(c, v) + 16 > RW) txt(c, v, x + kw + 12, y);
+      else { c.textAlign = 'right'; txt(c, v, x + RW, y); c.textAlign = 'left'; }
+      y += 27;
     };
     row('縮尺', ratioText(Z));
     row('見えている閲覧室', sci(logRooms));
@@ -1048,10 +1048,10 @@ export class MapView {
     c.globalAlpha = a0;
     if (this.target) {
       y += 6;
-      c.fillStyle = COOLC(0.9); c.font = `12px ${FONT}`;
-      c.fillText(`見つけた本まで　${lengthText(this.target.ld)}`, x, y); y += 20;
+      c.fillStyle = COOLC(0.9); c.font = `14px ${FONT}`;
+      txt(c, `見つけた本まで　${lengthText(this.target.ld)}`, x, y); y += 20;
       c.fillStyle = COOLC(0.6);
-      c.fillText(`歩いて　${durationText(this.target.ld - Math.log10(WALK_SPEED))}`, x, y); y += 22;
+      txt(c, `歩いて　${durationText(this.target.ld - Math.log10(WALK_SPEED))}`, x, y); y += 22;
     }
     c.restore();
     this.drawCorner(x);
@@ -1064,14 +1064,15 @@ export class MapView {
     if (a <= 0) return;
     c.save(); c.globalAlpha = a;
     c.textAlign = 'left'; c.textBaseline = 'alphabetic';
-    const by = this.Hh - (this.W < 700 ? 156 : 62);
-    c.font = `14px ${FONT}`; c.fillStyle = AMB(0.95);
-    spaced(c, `第 ${this.player.floor} 階`, x, by, 3);
-    c.font = `11px ${MONO}`; c.fillStyle = INK(0.62);
-    c.fillText(`回廊 ${this.player.q}   室 ${this.player.r}   階 ${this.player.floor}`, x, by + 22);
+    const by = this.Hh - (this.W < 700 ? 156 : 72);
+    c.font = `13px ${FONT}`; c.fillStyle = AMB(0.95);
+    spaced(c, `あなたの居る室　${bearing(this.player.q, this.player.r, this.player.floor)}`, x, by - 6, 2);
+    c.font = `19px ${FONT}`; c.fillStyle = INK(0.96);
+    c.font = `21px "Palatino Linotype", Palatino, "Times New Roman", serif`;
+    txt(c, roomName(this.player.q, this.player.r, this.player.floor).en, x, by + 20);
     if (this.W >= 700) {
-      c.font = `10px ${FONT}`; c.fillStyle = INK(0.34);
-      c.fillText(`全体　本 ${sci(LOG_BOOKS, 0).replace('1 × ', '')} 冊　·　室 ${sci(LOG_ROOMS, 0).replace('1 × ', '')}　·　一辺 ${sci(LOG_LIB_X, 0).replace('1 × ', '')} m`, x, by + 40);
+      c.font = `12px ${FONT}`; c.fillStyle = INK(0.66);
+      txt(c, `全体　本 ${sci(LOG_BOOKS, 0).replace('1 × ', '')} 冊　·　室 ${sci(LOG_ROOMS, 0).replace('1 × ', '')}　·　一辺 ${sci(LOG_LIB_X, 0).replace('1 × ', '')} m`, x, by + 42);
     }
     c.restore();
   }
@@ -1087,9 +1088,10 @@ export class MapView {
     const c = this.ctx;
     const narrow = this.W < 700;
     const x = narrow ? 22 : 38;
-    const y = narrow ? this.Hh - 262 : Math.max(330, this.Hh * 0.56);
-    const w = Math.min(360, this.W - x * 2);
+    const y = narrow ? this.Hh - 262 : Math.max(424, this.Hh * 0.56);
+    const w = Math.min(400, this.W - x * 2);
     c.save(); c.globalAlpha = a;
+    this.shade(x + 170, y + 26, 330, 92, 0.9);
     // 金の細線が伸びる
     const g = easeOut(age / 0.8);
     c.strokeStyle = GOLD(0.8); c.lineWidth = 1;
@@ -1097,15 +1099,27 @@ export class MapView {
     c.fillStyle = GOLD(0.95);
     c.beginPath(); c.moveTo(x, y - 4); c.lineTo(x + 3.5, y - 0.5); c.lineTo(x, y + 3); c.lineTo(x - 3.5, y - 0.5); c.closePath(); c.fill();
     c.textAlign = 'left'; c.textBaseline = 'alphabetic';
-    c.font = `9px ${FONT}`; c.fillStyle = AMB(0.85);
+    c.font = `11px ${FONT}`; c.fillStyle = AMB(0.85);
     spaced(c, '節目', x + 10, y - 9, 4);
-    c.font = `300 19px ${FONT}`; c.fillStyle = INK(0.97);
-    c.fillText(t.m.head, x, y + 30);
-    c.font = `12px ${FONT}`; c.fillStyle = INK(0.72);
-    let yy = y + 54;
-    for (const line of wrap(c, t.m.body, w)) { c.fillText(line, x, yy); yy += 19; }
+    c.font = `300 27px ${FONT}`; c.fillStyle = INK(0.98);
+    txt(c, t.m.head, x, y + 37);
+    c.font = `14px ${FONT}`; c.fillStyle = INK(0.86);
+    let yy = y + 65;
+    for (const line of wrap(c, t.m.body, w)) { txt(c, line, x, yy); yy += 22; }
     c.restore();
   }
+
+  /** 章の題の下に敷く、画面を横切る暗い帯。格子や星の上でも読めるように（梯子や節目は、この上に描く） */
+  private drawChapterBand() {
+    const age = this.time - this.actT;
+    if (age < 0 || age > 4.6 || (this.maxT >= 0 && this.act === ACTS.length - 1 && age > 0.5)) return;
+    const c = this.ctx, a = smooth(0, 0.6, age) * (1 - smooth(3.4, 4.6, age));
+    const size = this.chapterSize, t = this.chapterY - size * 2.1, h = size * 2.1 + 118, g = c.createLinearGradient(0, t, 0, t + h);
+    g.addColorStop(0, 'rgba(3,2,1,0)'); g.addColorStop(0.3, 'rgba(3,2,1,.76)'); g.addColorStop(0.78, 'rgba(3,2,1,.76)'); g.addColorStop(1, 'rgba(3,2,1,0)');
+    c.save(); c.globalAlpha = a; c.fillStyle = g; c.fillRect(0, t, this.W, h); c.restore();
+  }
+  private get chapterY() { return this.Hh * (this.W < 700 ? 0.62 : 0.7); }
+  private get chapterSize() { return this.W < 700 ? 34 : Math.min(84, this.Hh * 0.078); }
 
   /** 層が変わったときの章の題（下三分の一） */
   private drawChapter() {
@@ -1115,36 +1129,43 @@ export class MapView {
     const c = this.ctx;
     const act = ACTS[this.act];
     const a = smooth(0, 0.6, age) * (1 - smooth(3.4, 4.6, age));
-    const cx = this.W / 2, cy = this.Hh * 0.7;
     const narrow = this.W < 700;
+    const cx = this.W / 2, cy = this.chapterY, size = this.chapterSize;
     c.save(); c.globalAlpha = a;
     c.textAlign = 'center'; c.textBaseline = 'alphabetic';
-    // 背後をわずかに暗く（読みやすく）
-    {
-      const R = narrow ? 230 : 400;
-      c.save(); c.translate(cx, cy - 6); c.scale(1, 0.36);
-      const rg = c.createRadialGradient(0, 0, 0, 0, 0, R);
-      rg.addColorStop(0, 'rgba(0,0,0,0.5)'); rg.addColorStop(0.6, 'rgba(0,0,0,0.25)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
-      c.fillStyle = rg; c.fillRect(-R, -R, R * 2, R * 2);
-      c.restore();
+    // 番号を囲む六角形と、両脇から伸びる線
+    const ny = cy - size - 26, g = easeOut(age / 1.6);
+    c.strokeStyle = GOLD(0.9); c.lineWidth = 1.2; hexPath(c, cx, ny, 22 + 14 * (1 - g)); c.stroke();
+    c.strokeStyle = GOLD(0.35); c.lineWidth = 1; hexPath(c, cx, ny, 27 + 40 * (1 - g)); c.stroke();
+    c.font = `${narrow ? 15 : 18}px ${SERIF}`; c.fillStyle = GOLD(1); c.textBaseline = 'middle';
+    txt(c, act.n, cx, ny + 1); c.textBaseline = 'alphabetic';
+    const len = g * Math.min(420, this.W * 0.32);
+    for (const s of [-1, 1]) {
+      const lg = c.createLinearGradient(cx + s * 34, 0, cx + s * (34 + len), 0);
+      lg.addColorStop(0, GOLD(0.9)); lg.addColorStop(1, GOLD(0));
+      c.strokeStyle = lg;
+      c.beginPath(); c.moveTo(cx + s * 34, Math.round(ny) + 0.5); c.lineTo(cx + s * (34 + len), Math.round(ny) + 0.5); c.stroke();
     }
-    // 番号
-    c.font = `${narrow ? 13 : 15}px ${SERIF}`; c.fillStyle = GOLD(0.95);
-    spacedC(c, `${act.n}`, cx, cy - 44, 0);
-    // 両脇から伸びる線
-    const g = easeOut(age / 1.2) * (narrow ? 70 : 120);
-    c.strokeStyle = GOLD(0.55); c.lineWidth = 1;
-    c.beginPath(); c.moveTo(cx - 22, cy - 49.5); c.lineTo(cx - 22 - g, cy - 49.5); c.moveTo(cx + 22, cy - 49.5); c.lineTo(cx + 22 + g, cy - 49.5); c.stroke();
-    // 題（字間が少しずつ開く）
-    const sp = (narrow ? 8 : 14) + 6 * easeOut(age / 4);
-    c.font = `300 ${narrow ? 26 : 36}px ${FONT}`; c.fillStyle = INK(0.98);
-    spacedC(c, act.title, cx, cy, sp);
-    c.font = `${narrow ? 9 : 11}px ${SERIF}`; c.fillStyle = INK(0.5);
-    spacedC(c, act.en, cx, cy + 24, narrow ? 3 : 5);
-    c.font = `${narrow ? 11 : 13}px ${FONT}`; c.fillStyle = INK(0.78);
-    const lines = wrap(c, act.line, narrow ? this.W - 60 : 640);
-    let yy = cy + 54;
-    for (const l of lines) { c.fillText(l, cx, yy); yy += 21; }
+    // 題は一字ずつ灯る。字間が少しずつ開く
+    c.font = `300 ${size}px ${FONT}`; c.fillStyle = INK(1);
+    const chars = [...act.title], sp = size * (0.24 + 0.14 * easeOut(age / 4));
+    const ws = chars.map((ch) => c.measureText(ch).width);
+    let x = cx - (ws.reduce((p, w) => p + w, 0) + sp * (chars.length - 1)) / 2;
+    c.textAlign = 'left';
+    chars.forEach((ch, i) => {
+      const k = smooth(0.15 + i * 0.13, 0.85 + i * 0.13, age);
+      c.globalAlpha = a * k;
+      c.fillText(ch, x, cy + 10 * (1 - k));
+      x += ws[i] + sp;
+    });
+    c.textAlign = 'center';
+    c.globalAlpha = a * smooth(0.6, 1.3, age);
+    c.font = `${narrow ? 11 : 14}px ${SERIF}`; c.fillStyle = GOLD(0.9);
+    spacedC(c, act.en, cx, cy + 32, narrow ? 3 : 6);
+    c.globalAlpha = a * smooth(0.9, 1.6, age);
+    c.font = `${narrow ? 14 : 17}px ${FONT}`; c.fillStyle = INK(0.95);
+    let yy = cy + 68;
+    for (const l of wrap(c, act.line, narrow ? this.W - 48 : 820)) { txt(c, l, cx, yy); yy += 26; }
     c.restore();
   }
 
@@ -1155,7 +1176,7 @@ export class MapView {
     const c = this.ctx;
     const narrow = this.W < 700;
     const x = narrow ? 22 : 38;
-    let y = narrow ? Math.max(this.Hh * 0.47, this.Hh - 392) : Math.max(330, this.Hh * 0.5);
+    let y = narrow ? Math.max(this.Hh * 0.47, this.Hh - 392) : Math.max(424, this.Hh * 0.5);
     const lines: [string, number, number, string][] = [
       // 文, 大きさ, 透明度, 色
       ['これが図書館の全体。', narrow ? 17 : 20, 0.97, 'ink'],
@@ -1184,13 +1205,46 @@ export class MapView {
         c.font = `${i === 0 ? '300 ' : ''}${size}px ${FONT}`;
         c.fillStyle = col === 'amb' ? AMB(al) : INK(al);
         if (col === 'amb') spaced(c, t, x, y, 1.6);
-        else if (narrow) { for (const l of wrap(c, t, this.W - 44)) { c.fillText(l, x, y); y += size * 1.6; } y -= size * 1.6; }
-        else c.fillText(t, x, y);
+        else if (narrow) { for (const l of wrap(c, t, this.W - 44)) { txt(c, l, x, y); y += size * 1.6; } y -= size * 1.6; }
+        else txt(c, t, x, y);
       }
       y += i === 0 ? 32 : size * 1.7;
     }
     c.restore();
   }
+}
+
+const fontPx = (c: CanvasRenderingContext2D) => parseFloat(/([\d.]+)px/.exec(c.font)![1]);
+/** fillText と同じ。ただし指数は、ふつうの数字を小さく持ち上げて描く */
+function txt(c: CanvasRenderingContext2D, t: string, x: number, y: number) {
+  const runs = supRuns(t);
+  if (!runs.some((r) => r.up)) { c.fillText(t, x, y); return; }
+  const al = c.textAlign, font = c.font, px = fontPx(c), small = font.replace(/[\d.]+px/, `${px * 0.7}px`);
+  const w = txtW(c, t);
+  let xx = al === 'center' ? x - w / 2 : al === 'right' ? x - w : x;
+  c.textAlign = 'left';
+  // 上揃え・下揃えでも、指数は本体の字の右肩にのる
+  const lift = c.textBaseline === 'top' ? -px * 0.1 : c.textBaseline === 'middle' ? px * 0.3 : c.textBaseline === 'bottom' ? px * 0.46 : px * 0.38;
+  for (const r of runs) {
+    c.font = r.up ? small : font;
+    c.fillText(r.t, xx, r.up ? y - lift : y);
+    xx += c.measureText(r.t).width + (r.up ? px * 0.06 : 0);
+  }
+  c.font = font; c.textAlign = al;
+}
+function txtW(c: CanvasRenderingContext2D, t: string) {
+  const runs = supRuns(t);
+  if (!runs.some((r) => r.up)) return c.measureText(t).width;
+  const font = c.font, px = fontPx(c);
+  let w = 0;
+  for (const r of runs) { c.font = r.up ? font.replace(/[\d.]+px/, `${px * 0.7}px`) : font; w += c.measureText(r.t).width + (r.up ? px * 0.06 : 0); }
+  c.font = font;
+  return w;
+}
+function hexPath(c: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  c.beginPath();
+  for (let i = 0; i < 6; i++) { const t = (i + 0.5) * Math.PI / 3; if (i) c.lineTo(x + Math.cos(t) * r, y + Math.sin(t) * r); else c.moveTo(x + Math.cos(t) * r, y + Math.sin(t) * r); }
+  c.closePath();
 }
 
 /** 光の所要時間（1 秒未満も） */
@@ -1206,24 +1260,24 @@ function lightText(logSec: number) {
 function spaced(c: CanvasRenderingContext2D, t: string, x: number, y: number, sp: number) {
   const al = c.textAlign;
   c.textAlign = 'left';
-  for (const ch of t) { c.fillText(ch, x, y); x += c.measureText(ch).width + sp; }
+  for (const ch of t) { txt(c, ch, x, y); x += txtW(c, ch) + sp; }
   c.textAlign = al;
 }
 /** 字間をあけて、中央揃えで描く */
 function spacedC(c: CanvasRenderingContext2D, t: string, cx: number, y: number, sp: number) {
   const chars = [...t];
   let w = 0;
-  for (const ch of chars) w += c.measureText(ch).width;
+  for (const ch of chars) w += txtW(c, ch);
   w += sp * Math.max(0, chars.length - 1);
   spaced(c, t, cx - w / 2, y, sp);
 }
 /** 幅に収まるよう、文字単位で折り返す（句読点で切れやすく） */
 function wrap(c: CanvasRenderingContext2D, t: string, w: number): string[] {
-  if (c.measureText(t).width <= w) return [t];
+  if (txtW(c, t) <= w) return [t];
   const out: string[] = [];
   let line = '';
   for (const ch of t) {
-    if (c.measureText(line + ch).width > w && line) {
+    if (txtW(c, line + ch) > w && line) {
       // 行頭に句読点を置かない
       if ('、。，．）」'.includes(ch)) { line += ch; out.push(line); line = ''; continue; }
       out.push(line); line = ch;

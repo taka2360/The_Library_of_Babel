@@ -25,7 +25,7 @@ npm run cf:dev     # Cloudflare と同じ環境で確認
 
 ## 操作
 
-WASD 移動 · Space 歩き続ける（漫歩） · Shift 早歩き · マウス 視点 · クリック / E 本を読む · M マップ · F 本を探す · Esc 一時停止 · F3 計測 · 1–4 画質
+WASD 移動 · Space 歩き続ける（漫歩） · Shift 早歩き · マウス 視点 · クリック / E 本を読む · M マップ · F 本を探す · H 館内の表示 · Esc 一時停止 · F3 計測 · 1–4 画質
 
 ## 技術
 
@@ -39,6 +39,12 @@ Vite + TypeScript + three.js。外部の画像・音声ファイルは使わず�
 - `src/world/lamps.ts` — 各室の灯りの動き。変化の速さはここで抑えているので、どんな動きを書いても速い明滅にはならない
 - `src/world/props.ts` / `drift.ts`、`src/render/airEffect.ts` — 小物、降るもの・漂うもの、霧や煙の描画
 - `src/audio/presence.ts` / `music.ts` — 足音などの気配と、遠い音楽。間隔は先頭の定数
+
+- `src/ui/ui.css` — 画面の意匠。色・字・釦などの部品はすべてここ（立体図の注記だけは `src/map/MapView.ts` がキャンバスに描く）
+- `src/ui/title.ts` / `hud.ts` / `search.ts`、`src/book/reader.ts` — 題と一時停止・設定、館内の表示、本を探す、本を読む
+- `src/ui/compass.ts` / `floorplan.ts` — 館内の計器（方位の帯、足元の平面図と階の目盛り）
+- `src/world/names.ts` / `src/render/plate.ts` — 室の名・紋章・方角と、それを刻むホールの道標。どれも室の番号から決まる
+- `src/ui/emblem.ts` / `plan.ts` / `paper.ts` / `bookplate.ts` — 換気孔を覗いた六角形の紋、本の在りかを示す平面図と立面図、頁の紙・表紙の革・見返しのマーブル紙、蔵書票。これらも手続き生成
 
 ## 光・空気・異変を足す
 

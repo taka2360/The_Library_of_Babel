@@ -108,7 +108,7 @@ export class Hud {
     const m = n.en.match(/^(Hexagon of|The)\s+(.*)$/);
     // 書き直すことで、紋章が彫られる動きも、名の現れる動きも、はじめからになる
     this.loc.innerHTML = `<svg class="sigil" viewBox="-1.06 -1.06 2.12 2.12" aria-hidden="true"><path class="rim" pathLength="100" d="${hexPath(1)}"/><path class="rim2" d="${hexPath(0.91)}"/><path class="cut" d="${sigil(q, r, z)}"/></svg>
-      <div class="txt"><p class="zone">${g.en}</p><p class="of">${m ? m[1] : ''}</p><p class="en">${m ? m[2] : n.en}</p><div class="ax${long ? ' long' : ''}">${cells}</div></div>`;
+      <div class="txt"><p class="zone">${g.en}</p><p class="of">${m ? m[1] : ''}</p><p class="en">${m ? m[2] : n.en}</p><p class="at">${n.at}</p><div class="ax${long ? ' long' : ''}">${cells}</div></div>`;
     this.loc.classList.add('on');
     clearTimeout(this.locTimer);
     this.locTimer = window.setTimeout(() => this.loc.classList.remove('on'), 6000);

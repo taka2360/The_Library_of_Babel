@@ -104,9 +104,10 @@ export class Signposts {
       c.lineWidth = 2; c.beginPath(); c.moveTo(tail, 158); c.lineTo(tail + dir * 44, 158); c.moveTo(tail, 178); c.lineTo(tail + dir * 44, 178); c.stroke();
       c.fillStyle = INK;
       const en = n.en.toUpperCase(), m = en.match(/^(HEXAGON OF|THE)\s+(.*)$/);
-      this.text(m ? m[1] : 'THE', cx, 278, 24, { gap: 0.3 });
-      this.text(m ? m[2] : en, cx, 325, 45, { gap: 0.05, max: 408, weight: 700 });
-      this.text(a.sign ? `${a.num} ${a.en.toUpperCase()}` : 'MERIDIAN', cx, 376, 34, { gap: 0.2, max: 400 });
+      this.text(m ? m[1] : 'THE', cx, 268, 21, { gap: 0.3 });
+      this.text(m ? m[2] : en, cx, 309, 41, { gap: 0.05, max: 408, weight: 700 });
+      this.text(n.at, cx, 344, 29, { gap: 0.06, max: 400 });
+      this.text(a.sign ? `${a.num} ${a.en.toUpperCase()}` : 'MERIDIAN', cx, 383, 30, { gap: 0.2, max: 400 });
     });
     // あいだの螺旋階段
     c.strokeStyle = INK; c.lineWidth = 2;

@@ -113,7 +113,8 @@ export class WarpUI {
     const out = this.el.querySelector('.dest')!;
     if (!this.dest) { out.innerHTML = ''; return; }
     const { room: { q, r, z }, far } = this.dest;
+    const n = roomName(q, r, z);
     out.innerHTML = `<svg viewBox="-1.06 -1.06 2.12 2.12" aria-hidden="true"><path class="rim" d="${hexPath(1)}"/><path class="rim2" d="${hexPath(0.91)}"/><path class="cut" d="${sigil(q, r, z)}"/></svg>
-      <p class="en">${roomName(q, r, z).en}</p><p class="mark">${bearing(q, r, z, far) || 'O'}</p>`;
+      <p class="en">${n.en}</p><p class="at">${n.at}</p><p class="mark">${bearing(q, r, z, far) || 'O'}</p>`;
   }
 }

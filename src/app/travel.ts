@@ -7,7 +7,7 @@ import type { Found, SearchUI } from '../ui/search';
 import type { TitleUI } from '../ui/title';
 import type { Destination, Draw, WarpUI } from '../ui/warp';
 import { far, locate, type Far, type Room } from '../world/far';
-import { roomName } from '../world/names';
+import { fullName, roomName } from '../world/names';
 import type { BookDesk } from './books';
 import { facing, type Whereabouts } from './place';
 import type { Session } from './session';
@@ -47,7 +47,7 @@ export class Travel {
     this.fromTitle = title.visible;
     title.show(false);
     session.setMode('warp');
-    warp.open(b && roomName(b.place.q, b.place.r, b.place.z).en);
+    warp.open(b && fullName(roomName(b.place.q, b.place.r, b.place.z)));
   }
 
   private async toCoord(d: Destination) {

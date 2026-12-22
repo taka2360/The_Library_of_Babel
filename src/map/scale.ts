@@ -30,9 +30,8 @@ export const LANDMARKS: Landmark[] = [
 export const UNIVERSE_LOG = Math.log10(8.8e26);
 
 const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
-export const sup = (n: number) => String(n).replace(/\d/g, (d) => SUP[+d]).replace('-', '⁻');
-const commas = (n: number) => Math.floor(n).toLocaleString('en-US');
-const supc = (n: number) => commas(n).replace(/\d/g, (d) => SUP[+d]);
+/** 桁区切りつきの上付き数字 */
+export const supNum = (n: number) => (n < 0 ? '⁻' : '') + Math.abs(n).toLocaleString('en-US').replace(/\d/g, (d) => SUP[+d]);
 
 /** log10 の値を「4.7 × 10³⁸」のような文字列に */
 export function sci(log: number, digits = 1): string {
@@ -40,7 +39,7 @@ export function sci(log: number, digits = 1): string {
   let e = Math.floor(log);
   let m = Math.pow(10, log - e);
   if (+m.toFixed(digits) >= 10) { m /= 10; e += 1; }
-  return `${m.toFixed(digits)} × 10${supc(e)}`;
+  return `${m.toFixed(digits)} × 10${supNum(e)}`;
 }
 
 /** 長さ（log10 m）を読みやすい単位で */

@@ -1,5 +1,6 @@
 import { type BookId, shortCoord, spineTitle } from '../book/text';
-import { hash01, SHELF_WALLS } from '../world/layout';
+import { SHELF_WALLS } from '../world/layout';
+import { hash01 } from '../util/random';
 import { bearing, hexPath, roman, roomName, sigil } from '../world/names';
 
 // 見返しに貼る蔵書票。換気孔を真上から覗いた銅版画の底に、その本のある室の紋章を刻む。

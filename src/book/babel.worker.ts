@@ -13,7 +13,7 @@
 // 前後半の入れ替えは桁の入れ替えだけ、25 進との書き直しは 2 桁 ↔ 5 字の置き換えだけで済む。
 
 import { ALPHABET } from '../world/layout';
-import { Big, Signed, add, addSigned, big, cmp, divSmall, inverse, invCbrt20, mul, rebase, scale, shl, shr, sub, trim } from './bignum';
+import { Big, Signed, add, addSigned, big, cmp, divSmall, inverse, invCbrt20, mul, rebase, scale, shr, sub, trim } from './bignum';
 
 const K = 1_312_000;
 const BPR = 640; // 1 室あたりの冊数
@@ -207,6 +207,9 @@ function remember(key: string, text: string) {
   if (cacheText.size > 6) cacheText.delete(cacheText.keys().next().value!);
 }
 
+/** 頼んだ側へ返す（型の一覧に DOM しかないので、窓の postMessage と取り違えないように包む） */
+const reply = (m: object) => (self as unknown as { postMessage(m: object): void }).postMessage(m);
+
 self.onmessage = async (e: MessageEvent) => {
   const { id, type } = e.data;
   try {
@@ -221,11 +224,11 @@ self.onmessage = async (e: MessageEvent) => {
         text = I === null ? ' '.repeat(K) : ascii.decode(indexToText(c, I));
         remember(key, text);
       }
-      (self as any).postMessage({ id, ok: true, text });
+      reply({ id, ok: true, text });
       return;
     }
     const s = await deep!;
-    if (type === 'init') { (self as any).postMessage({ id, ok: true }); return; }
+    if (type === 'init') { reply({ id, ok: true }); return; }
     if (type === 'search') {
       const { text, mode, seed, from } = e.data as { text: string; mode: 'contains' | 'only'; seed: number; from: { q: number; r: number; z: number } };
       const t0 = performance.now();
@@ -239,7 +242,7 @@ self.onmessage = async (e: MessageEvent) => {
       if (verified) remember(keyOf(addr), body); // すぐに開かれるので
       /** v − n */
       const away = (v: Signed, n: number) => logInfo(addSigned(v, { neg: n > 0, mag: big(Math.abs(n), DEC) }, DEC));
-      (self as any).postMessage({
+      reply({
         id, ok: true, verified, ms,
         book: body, pos, addr,
         info: {
@@ -250,6 +253,6 @@ self.onmessage = async (e: MessageEvent) => {
       return;
     }
   } catch (err) {
-    (self as any).postMessage({ id, ok: false, error: String(err) });
+    reply({ id, ok: false, error: String(err) });
   }
 };

@@ -1,8 +1,9 @@
+import { TAU } from '../util/math';
 // 方位の帯。上端の中央に、いま向いている方角を目盛りで示す。北は -Z（yaw 0）。
 
 export interface Mark { /** 北から時計回り（ラジアン） */ at: number; text: string; kind: 'home' | 'book' }
 
-const TAU = Math.PI * 2, SPAN = (130 * Math.PI) / 180; // 帯に見えている角度
+const SPAN = (130 * Math.PI) / 180; // 帯に見えている角度
 const NAMES: Record<number, string> = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const TYPE = '"Palatino Linotype", "Book Antiqua", Palatino, "Times New Roman", serif', JA = '"Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", serif';

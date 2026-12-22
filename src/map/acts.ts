@@ -1,5 +1,5 @@
 import { P, D, H } from '../world/layout';
-import { UNIVERSE_LOG, LOG_LIB_X, CHARS_PER_BOOK } from './scale';
+import { UNIVERSE_LOG, LOG_LIB_X } from './scale';
 
 // マップの章立て。値はすべて「画面の幅」の log10(m)。
 // 引いていくと七つの層を通り抜け、層が変わるたびに章の題が出る。
@@ -23,10 +23,9 @@ export function actAt(logW: number) {
 }
 
 /** 画面の幅の立方体に入る閲覧室の数（log10） */
-export const roomsInCube = (logW: number) => 3 * logW - Math.log10(P * D * H);
 const atRooms = (logN: number) => (logN + Math.log10(P * D * H)) / 3;
 
-export const PLANCK_LOG = Math.log10(1.616e-35);
+const PLANCK_LOG = Math.log10(1.616e-35);
 /** 宇宙をプランク長まで縮める入れ子 1 段ぶんの桁数（≈ 61.7） */
 export const NEST = UNIVERSE_LOG - PLANCK_LOG;
 export const PAGE_CHARS = 3200;   // 40 行 × 80 字
@@ -49,4 +48,3 @@ export const MILESTONES: Milestone[] = [
 /** 図書館の一辺を書き下したときの頁数 */
 export const LIB_DIGITS = Math.floor(LOG_LIB_X) + 1;
 export const LIB_PAGES = LIB_DIGITS / PAGE_CHARS;
-export const LIB_BOOK_FRACTION = LIB_DIGITS / CHARS_PER_BOOK;

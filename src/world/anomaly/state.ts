@@ -45,9 +45,9 @@ export interface Drift {
   /** みずから光る強さ */ emit: number;
 }
 
-/** 背表紙の見え方。模様の番号は libraryMaterial.ts の spinePattern */
+/** 背表紙の見え方。模様の番号は book.glsl.ts の spinePattern */
 export interface Spines { base: RGB | null; pattern: number; p: [number, number, number]; color: RGB; emit: number; reverse: number; gilt: number }
-/** 棚の本の出入り。模様の番号は libraryMaterial.ts の bookPush */
+/** 棚の本の出入り。模様の番号は vert.glsl.ts の bookPush */
 export interface Push { mode: number; amp: number; p: [number, number, number]; speed: number }
 
 export interface Floor {

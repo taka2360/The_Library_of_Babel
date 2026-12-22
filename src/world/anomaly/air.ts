@@ -1,10 +1,11 @@
-import { hash01 } from '../layout';
-import { Dice, Knob, RGB, clamp, lerp, lightColor, real, smooth, stepsOf } from './core';
+import { clamp, lerp, smooth } from '../../util/math';
+import { hash01 } from '../../util/random';
+import { Dice, Knob, RGB, lightColor, real, stepsOf } from './core';
 
 // 区域の空気。数十室ごとに違う「気候」があり、境い目ではなめらかに混ざる。
 //
 // 新しい空気を足すには、下の REGIONS に 1 行足すだけでよい（幅を書くと、その中のどこかに場所ごとに決まる）。
-// 新しい種類の量を足すには、Air と NEUTRAL に項目を足し、使う側（main.ts, ambience.ts など）で読む。
+// 新しい種類の量を足すには、Air と NEUTRAL に項目を足し、使う側（app/atmosphere.ts, ambience.ts など）で読む。
 
 /** 区域の広さ（室・回廊・階） */
 const SCALE_R = 20, SCALE_Q = 14, SCALE_Z = 9;

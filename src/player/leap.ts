@@ -1,6 +1,7 @@
 import { D, H, HALL_HW, A, CEIL, EYE, P, PASS, PASS_DOOR, PLAYER_R, RAIL_H, SHAFT_A } from '../world/layout';
 import { hexMax, sdf } from './collision';
 import type { Player } from './controls';
+import { clamp, lerp, smooth } from '../util/math';
 
 // 跳ぶ・換気孔へ飛び降りる。
 //   ground … 床や階段の上。跳んだ高さ（lift）だけをここで持つ
@@ -26,9 +27,6 @@ const VAULT_SEC = 0.8, CLIMB_SEC = 1.05;
 /** 乗り越えるあいだ、天井の縁に頭が当たらないように屈む深さ */
 const CROUCH = 0.6;
 
-const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
-const ease = (t: number) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 type State = 'ground' | 'vault' | 'fall' | 'brake' | 'climb';
 /** 六角形の辺: 外向きの法線と、辺に沿った位置 */
@@ -152,16 +150,16 @@ export class Leap {
     const r0 = f.x * s.nx + f.z * s.nz, t0 = -s.nz * f.x + s.nx * f.z;
     if (this.state === 'vault') {
       this.p += dt / VAULT_SEC;
-      const up = ease(this.p / 0.5), over = ease((this.p - 0.25) / 0.75);
-      this.put(p, mix(r0, 0.86, over), mix(t0, s.t, up), mix(f.y, OVER, up));
+      const up = smooth(0, 1, this.p / 0.5), over = smooth(0, 1, (this.p - 0.25) / 0.75);
+      this.put(p, lerp(r0, 0.86, over), lerp(t0, s.t, up), lerp(f.y, OVER, up));
       this.settle(dt, CROUCH);
       if (this.p >= 1) { this.state = 'fall'; this.vy = -0.4; this.onEvent?.('fall', 1); }
       return;
     }
     if (this.state === 'climb') {
       this.p += dt / CLIMB_SEC;
-      const up = ease(this.p / 0.55), over = ease((this.p - 0.35) / 0.5), down = ease((this.p - 0.72) / 0.28);
-      this.put(p, mix(r0, OUTER, over), mix(t0, s.t, over), mix(mix(f.y, OVER, up), 0, down));
+      const up = smooth(0, 1, this.p / 0.55), over = smooth(0, 1, (this.p - 0.35) / 0.5), down = smooth(0, 1, (this.p - 0.72) / 0.28);
+      this.put(p, lerp(r0, OUTER, over), lerp(t0, s.t, over), lerp(lerp(f.y, OVER, up), 0, down));
       this.settle(dt, this.p < 0.8 ? CROUCH : 0);
       if (this.p >= 1) { p.pos.y = 0; this.state = 'ground'; this.vy = -2; this.land(); }
       return;

@@ -1,4 +1,4 @@
-import { mulberry32 } from '../world/layout';
+import { mulberry32 } from '../util/random';
 
 // 頁の紙・表紙の革・見返しのマーブル紙。どれも起動後に一度だけ描き、CSS の変数として渡す。
 

@@ -1,4 +1,4 @@
-import { hash01 } from './layout';
+import { hash01 } from '../util/random';
 import { cellState, regionAt } from './anomaly';
 import { THEMES } from './anomaly/theme';
 

@@ -1,4 +1,5 @@
-import { hash01 } from '../world/layout';
+import { TAU, clamp } from '../util/math';
+import { hash01 } from '../util/random';
 
 // 図書館の紋: 換気孔を真上から覗いた、どこまでも下へ続く六角形の版画。
 // 読み込み中は外側の階から順に彫り進み、終わるとゆっくり落ちつづける。
@@ -6,8 +7,6 @@ import { hash01 } from '../world/layout';
 const LEVELS = 15;
 const TICKS = 32;           // 一段に三十二冊
 const OPEN = [0, 3];        // 0° と 180° の辺はホールへの口（棚がない）
-const TAU = Math.PI * 2;
-const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 export class Emblem {
@@ -57,8 +56,8 @@ export class Emblem {
     for (let k = LEVELS; k >= 0; k--) {
       const z = k - f;
       const r = R / (1 + Math.max(-0.6, z) * 0.42), r1 = R / (1 + (z + 1) * 0.42);
-      if (r > R * 1.001 && z < 0) { this.level(r, r1, k + whole, clamp01(1 + z) * 0.9, 1); continue; }
-      const cut = clamp01(this.shown * (LEVELS + 3) - k * 0.9);
+      if (r > R * 1.001 && z < 0) { this.level(r, r1, k + whole, clamp(1 + z) * 0.9, 1); continue; }
+      const cut = clamp(this.shown * (LEVELS + 3) - k * 0.9);
       if (cut > 0) this.level(r, r1, k + whole, 0.9 * Math.pow(0.93, z) , cut);
     }
   }

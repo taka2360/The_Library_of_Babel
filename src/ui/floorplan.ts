@@ -1,12 +1,13 @@
 import { A, D, H, HALL_HW, P, PASS, SHAFT_A, SHELF_DEPTH, SHELF_WALLS, SIDE_ROOM, STAIR_R, STAIR_X } from '../world/layout';
 import { fit } from './compass';
+import { TAU } from '../util/math';
 
 // 足元の平面図。館内と同じ寸法で描き、向いているほうを上にして回す。通った室には灯りが残る。
 // 右の縁は階の目盛り。螺旋階段を上り下りすると、段に合わせて動く。
 
 export interface PlanView { /** 室の番号と、その中の位置（m） */ q: number; r: number; x: number; y: number; zz: number; /** 基準の階 */ z: number; yaw: number; stair: boolean }
 
-const TAU = Math.PI * 2, VIEW = 11.5; // 図の半径に収まる広さ（m）
+const VIEW = 11.5; // 図の半径に収まる広さ（m）
 const HEX = A / Math.cos(Math.PI / 6);
 const corner = (i: number, r: number): [number, number] => [Math.cos(((i * 60 + 30) * Math.PI) / 180) * r, Math.sin(((i * 60 + 30) * Math.PI) / 180) * r];
 

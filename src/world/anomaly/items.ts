@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Geo, M, at } from '../geo';
 import { curve, doorLeaf, facing, flow, hoop, loft, pebble, plan, rect, slab, soft, tube, turned } from '../form';
+import { TAU } from '../../util/math';
 
 // 小物の形。原点は底面の中心、+Y が上、+Z が正面。
 // 新しい小物を足すには ITEMS に 1 つ足すだけでよい。形状・描画・当たり判定・並べ方は自動でついてくる。
@@ -19,11 +20,8 @@ export interface Item {
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 type C = [number, number, number];
 type P2 = [number, number];
-const TAU = Math.PI * 2;
 /** 色を決めてから形を足す */
 const dye = (g: Geo, c: C | undefined, f: () => void) => { const old = g.curBook; if (c) g.curBook = c; f(); g.curBook = old; };
-/** 面取りした箱（中心の位置と大きさ） */
-const block = (g: Geo, x: number, y: number, z: number, sx: number, sy: number, sz: number, m: number, c?: C, r = 0.003, skip = '') => dye(g, c, () => slab(g, at(x, y, z), sx, sy, sz, r, m, { skip }));
 const spun = (g: Geo, c: C | undefined, m: number, segs: number, p: P2[], x = 0, z = 0, y = 0) => dye(g, c, () => turned(g, at(x, y, z), p, segs, m));
 const rope = (g: Geo, pts: [number, number, number][], r: number | ((t: number) => number), m: number, c?: C, n = 24, segs = 8, flat = 1) => dye(g, c, () => tube(g, flow(pts, n), r, segs, m, { flat }));
 const turnX = (a: number) => new THREE.Matrix4().makeRotationX(a), turnY = (a: number) => new THREE.Matrix4().makeRotationY(a), turnZ = (a: number) => new THREE.Matrix4().makeRotationZ(a);
@@ -44,8 +42,8 @@ function drape(g: Geo, f: (s: number, t: number) => THREE.Vector3, nu: number, n
   });
 }
 
-const IRON: C = [0.17, 0.155, 0.14], TIN: C = [0.46, 0.45, 0.42], SILVER: C = [0.66, 0.62, 0.55], WAX: C = [0.58, 0.50, 0.35], BONE: C = [0.5, 0.45, 0.35];
-const LEATHER: C = [0.15, 0.072, 0.036], BLACK: C = [0.03, 0.028, 0.026], WHITE: C = [0.62, 0.6, 0.55], LACQUER: C = [0.10, 0.052, 0.028];
+const IRON: C = [0.17, 0.155, 0.14], SILVER: C = [0.66, 0.62, 0.55], WAX: C = [0.58, 0.50, 0.35], BONE: C = [0.5, 0.45, 0.35];
+const LEATHER: C = [0.15, 0.072, 0.036], BLACK: C = [0.03, 0.028, 0.026], WHITE: C = [0.62, 0.6, 0.55];
 
 function sheet(g: Geo, curl: number) {
   const n = curl > 0.01 ? 10 : 6, w = 0.19, d = 0.27, y = (s: number, t: number) => 0.0025 + curl * t * t * (0.75 + 0.5 * s) + 0.0022 * Math.sin(s * 4.2 + t * 2.6) * (0.3 + t) + 0.0022;

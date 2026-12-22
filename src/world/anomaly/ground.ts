@@ -1,11 +1,11 @@
 import { A, BED_DOOR, CEIL, HALL_HW, PASS, SHELF_WALLS } from '../layout';
-import { RGB, Slot, coin, few, hsv, hue, int, lerp, lightColor, oneOf, real, turn } from './core';
+import { RGB, Slot, coin, few, hsv, hue, int, lightColor, oneOf, real, turn } from './core';
+import { TAU, lerp } from '../../util/math';
 import { CellState, DOOR, RoomSound, addGlow } from './state';
 import { FLOOR_IN, FLOOR_OUT, Placer, hexMax } from './placer';
 
 // 床と建物の異変: 水と積もるもの（FLOOR）・床に描かれたもの（MARKS）・扉（DOORS）・階段（STAIRS）・壁の色（WALLS）・音（SOUND）
 
-const TAU = Math.PI * 2;
 
 // ── 水と積もるもの ──
 /** 床に積もるもの: 名前と、もとの色 */

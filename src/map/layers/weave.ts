@@ -20,7 +20,6 @@ export const SHRINK = 2.65;                                     // 一段引く�
 export const S0 = 0.150;                                        // 全体が見えるときの、立体射影の 1 の大きさ（view unit）
 export const CHI = 2.30;                                        // 途中の「全体」が見える範囲（rad）
 const threadsOn = (i: number) => Math.max(3, Math.round((Math.PI * Math.sin(2 * i * DEL)) / DEL));
-export const BEADS = (() => { let n = NB * 2; for (let i = 1; i < NS; i++) n += threadsOn(i) * NB; return n; })();
 const BEAD_R = 2 * Math.tan(CHI / 2) * Math.pow(10, -SHRINK);   // 粒の半径（rad）。ひとつ前の全体の大きさと一致する
 
 /** 向き: q = L g R を行列にしたもの */

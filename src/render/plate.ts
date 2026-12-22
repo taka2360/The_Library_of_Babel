@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { axes, hexPath, roomName, sigil } from '../world/names';
+import { mod } from '../util/math';
 
 // ホールの道標。左右にある二つの六角形の名・紋章・方角を、真鍮の板に刻む。
 // 板はホールごとに違うので、見えうるホールのぶんだけを描き、室を移るたびに新しいものを足す。
@@ -9,7 +10,6 @@ import { axes, hexPath, roomName, sigil } from '../world/names';
 export const PLATE_NR = 4, PLATE_NZ = 3;
 const W = 1024, H = 512;
 const FONT = '"Palatino Linotype", "Book Antiqua", Palatino, "Times New Roman", serif';
-const mod = (a: number, n: number) => ((a % n) + n) % n;
 const INK = '#f00', RAISED = '#0f0';
 
 export class Signposts {

@@ -3,8 +3,9 @@ import {
   A, S, CEIL, H, HALL_HW, D, SHAFT_A, RAIL_H, SHELF_DEPTH, SHELF_INNER_W, SHELF_LEVELS,
   SHELF_BASE, SHELF_PITCH, BOOKS_PER_SHELF, BOOK_H, BOOK_D, LAMP_R, STAIR_X, STAIR_Z, STAIR_R, STAIR_POST, STAIR_STEPS,
   STAIR_ENTRY, BED_DOOR, SIDE_ROOM, PASS_DOOR, PASS, MIRROR, SIGN, SHELF_WALLS, ALL_SIDES, LAMP_WALLS,
-  LAMP_LOCAL_X, LAMP_INSET, LAMP_Y, mulberry32,
+  LAMP_LOCAL_X, LAMP_INSET, LAMP_Y,
 } from './layout';
+import { mulberry32 } from '../util/random';
 import { Geo, M, PART_OF, variant, wallFrame, local, at, hexPoint, hexPoly, beam, sphereInto } from './geo';
 import { facing, loft, pebble, plan, slab, turned, wallZ, type P2 } from './form';
 

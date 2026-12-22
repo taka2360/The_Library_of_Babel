@@ -1,6 +1,7 @@
 import { Placer } from './placer';
 import { CEIL, SHELF_WALLS } from '../layout';
-import { Slot, coin, few, hue, int, lerp, lightColor, oneOf, real, smooth, turn } from './core';
+import { Slot, coin, few, hue, int, lightColor, oneOf, real, turn } from './core';
+import { lerp, smooth } from '../../util/math';
 import { CellState, Glow, Lamp, Move, addGlow } from './state';
 
 // 光の異変。色と明るさ（LIGHT）・動き（PULSE）・ランプではない光（GLOW）は別々の枠なので、重なって現れる。

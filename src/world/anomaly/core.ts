@@ -1,4 +1,5 @@
-import { hash32, mulberry32 } from '../layout';
+import { clamp } from '../../util/math';
+import { hash32, mulberry32 } from '../../util/random';
 import type { Air } from './air';
 
 // 異変と空気の拡張基盤。
@@ -136,9 +137,6 @@ export function countCombos(slots: Slot<any>[]): { log10: number; defs: number; 
 
 // ── 小さな道具 ──
 export type RGB = [number, number, number];
-export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-export const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
-export const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 export const lum = (c: readonly number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 export function hsv(h: number, s: number, v: number): RGB {
   const f = (n: number) => { const k = (n + h * 6) % 6; return v - v * s * clamp(Math.min(k, 4 - k)); };

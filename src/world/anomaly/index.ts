@@ -1,8 +1,10 @@
-import { A, BOOK_D, BOOK_H, D, P, hash01 } from '../layout';
+import { A, BOOK_D, BOOK_H, D, P } from '../layout';
+import { lerp, smooth } from '../../util/math';
+import { hash01 } from '../../util/random';
 import { hexPoint } from '../geo';
 import { AIR_KEYS, Air, REGIONS, airAt, calm, regionAt } from './air';
 import { SHELVES, SPINES } from './books';
-import { Ctx, Def, Dice, Slot, countCombos, lerp, lightColor, smooth } from './core';
+import { Ctx, Def, Dice, Slot, countCombos, lightColor } from './core';
 import { EVENTS } from './events';
 import { DOORS, FLOOR, MARKS, SOUND, STAIRS, WALLS } from './ground';
 import { HAZE, MOTES, SHAFT, SHAFT_SPAN } from './haze';
@@ -178,8 +180,6 @@ const NONE: Prop[] = [];
 export const cellObstacles = (s: CellState): [number, number, number][] => (s.props.length ? placer(s).solids : []);
 
 // ── 歩いている場所の空気 ──
-/** 閲覧室の中か（ホール・横通路なら false） */
-export const inRoom = (x: number, zz: number) => Math.max(Math.abs(x), Math.abs(0.5 * x + 0.8660254 * zz), Math.abs(0.5 * x - 0.8660254 * zz)) < A;
 /** セル＋局所座標での空気。室だけの空気があれば、出入り口のあたりでなめらかに混ざる */
 export function airHere(q: number, r: number, z: number, x: number, zz: number): Air {
   const a = airAt(q + zz / D, r + x / P, z), own = cellState(q, r, z).air;

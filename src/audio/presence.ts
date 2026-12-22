@@ -1,4 +1,5 @@
-import { P, hash01 } from '../world/layout';
+import { P } from '../world/layout';
+import { hash01 } from '../util/random';
 import { laneZ } from '../player/autowalk';
 import { distanceTo, Listener, Spot, spotAt } from './spatial';
 import type { Ambience } from './ambience';

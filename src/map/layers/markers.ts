@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { A } from '../../world/layout';
+import { smooth } from '../../util/math';
 
 // 現在地と、見つけた本の印。どちらも常に最前面に描く。
 
@@ -49,7 +50,6 @@ export class Markers {
 
   /** pv: 現在地（view）、cellPx: 1 室の画面上の幅、unitPx: 1 view unit の画素数 */
   update(pv: THREE.Vector3, cellPx: number, unitPx: number, inv: number, yaw: number, time: number, ok: boolean, alpha: number) {
-    const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     this.beacon.position.copy(pv);
     this.beacon.scale.set(1, 0.2, 1);
     this.beacon.visible = ok && cellPx < 40 && alpha > 0.01;

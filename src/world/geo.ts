@@ -32,7 +32,7 @@ export const PART_OF = { BED_LEAF: 1, WC_LEAF: 2, BED_ROOM: 3, WC_ROOM: 4, STEP:
 /** group = PART_OF、choice = その中の番号（段の番号など、0..15） */
 export const variant = (group: number, choice = 0) => group * 16 + choice;
 
-/** 小物の表（props.ts と libraryMaterial.ts の uProps）の幅と高さ。小物 1 つに 4 画素を使う */
+/** 小物の表（props.ts と vert.glsl.ts の uProps）の幅と高さ。小物 1 つに 4 画素を使う */
 export const PROP_COLS = 256, PROP_ROWS = 80;
 
 type V3 = THREE.Vector3;
@@ -293,21 +293,6 @@ export function beam(g: Geo, a: V3, b: V3, w: number, h: number, m: number) {
   const mtx = new THREE.Matrix4().makeBasis(side, up2, dir);
   mtx.setPosition(a.clone().add(b).multiplyScalar(0.5));
   g.box(mtx, w, h, len, m);
-}
-
-/** 回転体: profile = [半径, 高さ] の列（下から上へ、または外形に沿って）。面はなめらかにつながる */
-export function lathe(g: Geo, profile: [number, number][], segs: number, m: number, cx = 0, cz = 0) {
-  for (let k = 0; k + 1 < profile.length; k++) {
-    const [r0, y0] = profile[k], [r1, y1] = profile[k + 1];
-    const l = Math.hypot(r1 - r0, y1 - y0) || 1, nr = (y1 - y0) / l, ny = -(r1 - r0) / l;
-    for (let i = 0; i < segs; i++) {
-      const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2, am = (a0 + a1) / 2;
-      const p = (r: number, y: number, a: number) => v(cx + Math.cos(a) * r, y, cz + Math.sin(a) * r);
-      const n = v(Math.cos(am) * nr, ny, Math.sin(am) * nr);
-      if (r0 > 1e-6) g.tri(p(r0, y0, a0), p(r0, y0, a1), p(r1, y1, a1), n, [0, 0], [1, 0], [1, 1], m);
-      if (r1 > 1e-6) g.tri(p(r0, y0, a0), p(r1, y1, a1), p(r1, y1, a0), n, [0, 0], [1, 1], [0, 1], m);
-    }
-  }
 }
 
 /** 壁の局所座標系: x = 壁に沿う, y = 上, z = 室内側。原点は壁面の中央・床 */

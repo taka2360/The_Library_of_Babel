@@ -1,6 +1,7 @@
 import { A, BOOK_D, BOOK_H, CEIL, HALL_HW, SHELF_DEPTH, SHELF_WALLS } from '../layout';
 import { hexPoint } from '../geo';
-import { Ctx, Dice, RGB, Slot, coin, few, hsv, int, lerp, lightColor, oneOf, real, turn } from './core';
+import { Ctx, Dice, RGB, Slot, coin, few, hsv, int, lightColor, oneOf, real, turn } from './core';
+import { TAU, lerp } from '../../util/math';
 import { CellState, addGlow } from './state';
 import { itemOf } from './items';
 import { LAYOUTS, Layout, Spot3 } from './layouts';
@@ -114,7 +115,6 @@ const leanLadder = (p: Placer, wall: number, u: number, tilt = 0.14) => {
 };
 /** 閲覧室の床の点。t = 角度、f = 換気孔からの遠さ (0..1) */
 const at = (t: number, f: number): [number, number] => hexPoint(lerp(1.75, 2.95, f), t);
-const TAU = Math.PI * 2;
 /** 換気孔のほうを向く角度 */
 const inward = (x: number, z: number) => Math.atan2(-x, -z);
 const flicker = (e: { t: number }) => 0.88 + 0.12 * Math.sin(e.t * 2.6);
@@ -128,8 +128,8 @@ export const SCENE = new Slot<CellState>('scene', '閲覧室に並べられた�
   .add('ladders', '立てかけられた梯子', 1.2, { n: int(2, 7), wall: int(0, 3), tilt: real(0.08, 0.26, 4) }, (s, k, c, rnd) => { s.props.push((p) => { for (let i = 0; i < k.n; i++) leanLadder(p, (k.wall + i) % 4, (rnd() - 0.5) * 1.3 + (i > 3 ? 0.4 : 0), k.tilt * (0.8 + rnd() * 0.4)); }); })
   .add('study', '誰かの机', 1.6, { a: turn(), chair: oneOf(0, 1, 2), lit: coin(0.6), n: int(1, 9), cup: coin(), specs: coin() }, (s, k, c, rnd) => {
     // 机は棚の前の角に寄せる。道をふさぐ向きなら、いちばん近い空いた場所へ
-    let t = k.a, x = 0, z = 0;
-    for (let i = 0; i < 24; i++) { [x, z] = at((t = k.a + (i % 2 ? 1 : -1) * i * 0.13), 0.98); if (Placer.clearance(x, z) > 0.74) break; }
+    let x = 0, z = 0;
+    for (let i = 0; i < 24; i++) { [x, z] = at(k.a + (i % 2 ? 1 : -1) * i * 0.13, 0.98); if (Placer.clearance(x, z) > 0.74) break; }
     const yaw = inward(x, z), fx = Math.sin(yaw), fz = Math.cos(yaw);
     if (k.lit) addGlow(s, 0, { x, y: 1.1, z, rgb: [0.22, 0.14, 0.07], soft: 0.03, move: flicker });
     s.props.push((p) => {

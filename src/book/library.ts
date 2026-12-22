@@ -11,7 +11,7 @@ export interface SearchResult {
 
 const worker = new Worker(new URL('./babel.worker.ts', import.meta.url), { type: 'module' });
 let nextId = 1;
-const pending = new Map<number, { res: (v: any) => void; rej: (e: any) => void }>();
+const pending = new Map<number, { res: (v: unknown) => void; rej: (e: Error) => void }>();
 worker.onmessage = (e) => {
   const p = pending.get(e.data.id);
   if (!p) return;
@@ -28,7 +28,7 @@ worker.onerror = (e) => {
 function call<T>(msg: object): Promise<T> {
   if (dead) return Promise.reject(dead);
   const id = nextId++;
-  return new Promise((res, rej) => { pending.set(id, { res, rej }); worker.postMessage({ id, ...msg }); });
+  return new Promise((res, rej) => { pending.set(id, { res: res as (v: unknown) => void, rej }); worker.postMessage({ id, ...msg }); });
 }
 
 /** 起動直後に定数の準備を始めておく（初回は数秒、2 回目からは保存済み） */

@@ -32,6 +32,7 @@ export class Post {
   fx: FxToggles = { grain: false, vignette: false, chroma: false };
 
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, noise: THREE.Data3DTexture, private shared: Shared, readonly mirror: FloorMirror, private propShadows: PropShadows) {
+    renderer.info.autoReset = false; // 1 フレームの全部のパスを足した数を見る（F3）
     this.air = new AirEffect(noise);
     this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType });
     this.composer.addPass(new RenderPass(scene, camera));
@@ -113,6 +114,7 @@ export class Post {
   }
 
   render(dt: number) {
+    this.renderer.info.reset();
     const t = this.taa;
     if (!t.enabled) { this.fog.u.uGrain.value = 0; this.reflect(); this.composer.render(dt); return; }
     t.begin();

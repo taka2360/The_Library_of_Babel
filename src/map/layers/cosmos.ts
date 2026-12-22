@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SegBuilder } from './lines';
 import { LANDMARKS } from '../scale';
+import { mulberry32 } from '../../util/random';
 
 // 第Ⅲ・Ⅳ層の比較の目印。図書館（琥珀）の中に、私たちの知っている宇宙を青いホログラムとして実寸で重ねる。
 // 都市 → 地球 → 月の軌道 → 太陽 → 太陽系 → 最も近い恒星 → 天の川銀河 → 局所銀河群 → 観測可能な宇宙
@@ -9,7 +10,6 @@ const CYAN = new THREE.Color(0.45, 0.82, 0.95);
 
 const ident = /* glsl */ `vec3 xform(vec4 p, inout float f) { return p.xyz; }`;
 
-function rand(seed: number) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function gauss(r: () => number) { return Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(2 * Math.PI * r()); }
 
 const ptsVert = /* glsl */ `
@@ -36,7 +36,7 @@ function pointsMat(size: number) {
 
 /** 渦巻銀河（半径 1） */
 function galaxyGeo(n = 60000) {
-  const r = rand(7), p: number[] = [], c: number[] = [];
+  const r = mulberry32(7), p: number[] = [], c: number[] = [];
   for (let i = 0; i < n; i++) {
     const core = r() < 0.16;
     let x: number, y: number, z: number;
@@ -58,7 +58,7 @@ function galaxyGeo(n = 60000) {
 }
 /** 宇宙の大規模構造（半径 1 の球） */
 function cosmicGeo(n = 40000) {
-  const r = rand(11), p: number[] = [], c: number[] = [];
+  const r = mulberry32(11), p: number[] = [], c: number[] = [];
   const nodes: THREE.Vector3[] = [];
   while (nodes.length < 110) {
     const v = new THREE.Vector3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1);
@@ -85,7 +85,7 @@ function cosmicGeo(n = 40000) {
 }
 /** 局所銀河群: 小さな銀河の粒の集まり */
 function groupGeo() {
-  const r = rand(23), p: number[] = [], c: number[] = [];
+  const r = mulberry32(23), p: number[] = [], c: number[] = [];
   const centers: [number, number, number, number][] = [[-0.3, 0, 0.1, 1], [0.35, 0.05, -0.15, 0.85]];
   for (let i = 0; i < 52; i++) {
     const v = new THREE.Vector3(r() * 2 - 1, (r() * 2 - 1) * 0.6, r() * 2 - 1);

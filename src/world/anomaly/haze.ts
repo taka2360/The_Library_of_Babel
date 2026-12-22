@@ -1,4 +1,5 @@
-import { H, hash01 } from '../layout';
+import { H } from '../layout';
+import { hash01 } from '../../util/random';
 import { RGB, Slot, coin, hsv, hue, int, lightColor, oneOf, real, turn } from './core';
 import { CellState, Drift, Volume, addGlow } from './state';
 

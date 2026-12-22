@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { far } from '../world/far';
 import { axes, hexPath, roomName, sigil } from '../world/names';
 import { mod } from '../util/math';
 
@@ -17,6 +18,8 @@ export class Signposts {
   private data = new Uint8Array(W * H * 2 * PLATE_NR * PLATE_NZ);
   private held: string[] = Array(PLATE_NR * PLATE_NZ).fill('');
   private queue: [number, number, number][] = [];
+  /** 描いてある板の、一帯 */
+  private area: number | undefined;
   /** 室を移った瞬間の仕事と重ならないよう、数フレーム待ってから描く */
   private rest = 0;
   private c: CanvasRenderingContext2D;
@@ -37,6 +40,7 @@ export class Signposts {
     for (const dr of [0, -1, 1, -2]) want.push([q, r + dr, z]);
     for (const dz of [1, -1]) for (const dr of [0, -1]) want.push([q, r + dr, z + dz]);
     this.rest = 3;
+    if (far()?.id !== this.area) { this.area = far()?.id; this.held.fill(''); }
     this.queue = want.filter(([a, b, c]) => this.held[this.layer(b, c)] !== `${a},${b},${c}`);
   }
   /** 1 フレームに 1 枚ずつ描く */

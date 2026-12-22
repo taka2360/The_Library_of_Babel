@@ -1,3 +1,5 @@
+import { locate, parseAxis, trueRoom, type Far, type Room, type TrueRoom } from '../world/far';
+
 // 位置と設定の保存、共有 URL。
 
 export type QualitySetting = 'auto' | 'low' | 'medium' | 'high' | 'ultra';
@@ -21,20 +23,30 @@ export const DEFAULT_SETTINGS: Settings = {
   flicker: !matchMedia('(prefers-reduced-motion: reduce)').matches,
 };
 
-export interface Place { q: number; r: number; z: number; x: number; zz: number; yaw: number; pitch: number }
+/** 室の中での位置と向き */
+export interface Pose { x: number; zz: number; yaw: number; pitch: number }
+export interface Place extends Room, Pose {}
+/** 室に入ってすぐの、いつもの立ち位置 */
+export const DOOR: Pose = { x: -1.2, zz: 1.0, yaw: -0.35, pitch: 0.05 };
 export interface BookRef { wall: number; shelf: number; vol: number; page: number }
 
-const KS = 'babel.settings.v1', KP = 'babel.place.v1', KW = 'babel.walked.v1';
+const KS = 'babel.settings.v1', KP = 'babel.place.v1', KW = 'babel.walked.v1', KF = 'babel.far.v1';
 
 export function loadSettings(): Settings {
   try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(KS) || '{}') }; } catch { return { ...DEFAULT_SETTINGS }; }
 }
 export function saveSettings(s: Settings) { try { localStorage.setItem(KS, JSON.stringify(s)); } catch { /* 保存できない環境 */ } }
 
-export function loadPlace(): Place | null {
-  try { const p = JSON.parse(localStorage.getItem(KP) || 'null'); return p && Number.isFinite(p.q) ? p : null; } catch { return null; }
+/** 前回の場所。遠い一帯の原点が残っていなければ、どこの室か分からないので、ないものとする */
+export function loadPlace(): { place: Place; far: Far | null } | null {
+  try {
+    const p = JSON.parse(localStorage.getItem(KP) || 'null');
+    if (!p || !Number.isFinite(p.q)) return null;
+    const { far: id, ...place } = p, far = id ? loadFar(id) : null;
+    return id && !far ? null : { place, far };
+  } catch { return null; }
 }
-export function savePlace(p: Place) { try { localStorage.setItem(KP, JSON.stringify(p)); } catch { /* */ } }
+export function savePlace(p: Place, f: Far | null) { try { localStorage.setItem(KP, JSON.stringify(f ? { ...p, far: f.id } : p)); } catch { /* */ } }
 export function clearPlace() { try { localStorage.removeItem(KP); } catch { /* */ } }
 
 /** これまでに歩いた距離（m）と、通った室の数 */
@@ -45,36 +57,84 @@ export function loadWalked(): Walked {
 }
 export function saveWalked(w: Walked) { try { localStorage.setItem(KW, JSON.stringify(w)); } catch { /* */ } }
 
-const int = (v: string | null) => (v !== null && /^-?\d+$/.test(v) ? parseInt(v, 10) : null);
-const num = (v: string | null) => (v !== null && Number.isFinite(parseFloat(v)) ? parseFloat(v) : null);
-const clampI = (v: number) => Math.max(-2_000_000_000, Math.min(2_000_000_000, v));
+// ── 遠い一帯 ──
+// 原点は 61 万桁ほどあるので、歩いているあいだの保存（savePlace）には含めず、移ったときに一度だけ書く。
+// 10 進の 4 桁を 1 文字に詰める。
+const pack = (s: string) => {
+  const neg = s[0] === '-', m = neg ? s.slice(1) : s, d = m.padStart(Math.ceil(m.length / 4) * 4, '0');
+  let o = neg ? '-' : '';
+  for (let i = 0; i < d.length; i += 4) o += String.fromCharCode(0x100 + Number(d.slice(i, i + 4)));
+  return o;
+};
+const unpack = (s: string) => {
+  const neg = s[0] === '-', d: string[] = [];
+  for (let i = neg ? 1 : 0; i < s.length; i++) d.push(String(s.charCodeAt(i) - 0x100).padStart(4, '0'));
+  return (neg ? '-' : '') + (d.join('').replace(/^0+(?=\d)/, ''));
+};
+export function saveFar(f: Far | null) {
+  try {
+    if (f) localStorage.setItem(KF, JSON.stringify({ ...f, q: pack(f.q), r: pack(f.r), z: pack(f.z) }));
+    else localStorage.removeItem(KF);
+  } catch { try { localStorage.removeItem(KF); } catch { /* */ } }
+}
+function loadFar(id: number): Far | null {
+  try {
+    const f = JSON.parse(localStorage.getItem(KF) || 'null');
+    return f && f.id === id ? { ...f, q: unpack(f.q), r: unpack(f.r), z: unpack(f.z) } : null;
+  } catch { return null; }
+}
 
-/** URL の ?q=&r=&z=（＋ x, y, a = 位置と向き、w, s, v, p = 本と頁） */
-export function readUrl(): { place: Place | null; book: BookRef | null } {
-  const u = new URLSearchParams(location.search);
-  const q = int(u.get('q')), r = int(u.get('r')), z = int(u.get('z'));
-  if (q === null || r === null || z === null) return { place: null, book: null };
-  const place: Place = {
-    q: clampI(q), r: clampI(r), z: clampI(z),
-    x: num(u.get('x')) ?? -1.2, zz: num(u.get('y')) ?? 1.0, yaw: num(u.get('a')) ?? -0.35, pitch: 0,
-  };
+// ── 共有 URL ──
+//   近くの室　　　　　?q= r= z=（座標。10^600 は 1e600 と書く）
+//   くじで着いた一帯　?lot=（くじの番号） d=（着いた室からのずれ q_r_z）
+//   探した本の一帯　　?find= m= n=（下記） d=
+// どれにも、x y a = 室の中の位置と向き、または w s v p = 本と頁 がつく。
+
+const int = (v: string | null) => (v !== null && /^-?\d{1,15}$/.test(v) ? parseInt(v, 10) : null);
+const num = (v: string | null) => (v !== null && Number.isFinite(parseFloat(v)) ? parseFloat(v) : null);
+const DIGITS = 600, EXPR = 1500; // URL に書く座標の長さの上限（三つの軸の合計）
+
+/** 計算してからでないと場所の決まらない行き先 */
+export interface Trip { via: { lot: string } | { find: FindRef }; d: Room; pose: Pose; book: BookRef | null }
+
+export function readUrl(): { place: Place | null; far: Far | null; book: BookRef | null; trip: Trip | null } {
+  const u = new URLSearchParams(location.search), none = { place: null, far: null, book: null, trip: null };
+  const pose: Pose = { x: num(u.get('x')) ?? DOOR.x, zz: num(u.get('y')) ?? DOOR.zz, yaw: num(u.get('a')) ?? DOOR.yaw, pitch: 0 };
   const w = int(u.get('w')), s = int(u.get('s')), v = int(u.get('v'));
   let book: BookRef | null = null;
   if (w !== null && s !== null && v !== null && w >= 1 && w <= 4 && s >= 1 && s <= 5 && v >= 1 && v <= 32) {
     book = { wall: w - 1, shelf: s - 1, vol: v - 1, page: Math.max(1, Math.min(410, int(u.get('p')) ?? 1)) };
   }
-  return { place, book };
+  const m = u.get('d')?.match(/^(-?\d{1,9})_(-?\d{1,9})_(-?\d{1,9})$/), d: Room = m ? { q: +m[1], r: +m[2], z: +m[3] } : { q: 0, r: 0, z: 0 };
+  const lot = u.get('lot'), find = readFind();
+  if (lot && /^[0-9a-f]{24}$/.test(lot)) return { ...none, trip: { via: { lot }, d, pose, book } };
+  if (find && m) return { ...none, trip: { via: { find }, d, pose, book } };
+  const t = (['q', 'r', 'z'] as const).map((k) => { const s = u.get(k); return s && /^-?\d/.test(s) ? parseAxis(s, k) : null; });
+  if (t.some((x) => !x || 'error' in x)) return none;
+  const [q, r, z] = t as { value: string; short: string }[];
+  const { room, far } = locate({ q: q.value, r: r.value, z: z.value }, { kind: 'coord', q: q.short, r: r.short, z: z.short });
+  return { ...none, place: { q: room.q + d.q, r: room.r + d.r, z: room.z + d.z, ...pose }, far, book };
 }
 
-export function placeUrl(p: Place): string {
-  const u = new URL(location.href);
-  u.search = `?q=${p.q}&r=${p.r}&z=${p.z}&x=${p.x.toFixed(2)}&y=${p.zz.toFixed(2)}&a=${p.yaw.toFixed(2)}`;
-  u.hash = '';
-  return u.toString();
+/** 室の URL。book があれば、その本の頁の URL。座標が長すぎて書けないときは null */
+export function roomUrl(o: Room, f: Far | null, at: Pose | BookRef): string | null {
+  const t = trueRoom(o, f), p: [string, string | number][] = [], length = (a: TrueRoom) => a.q.length + a.r.length + a.z.length;
+  if (!f || length(t) <= DIGITS) p.push(['q', t.q], ['r', t.r], ['z', t.z]);
+  else {
+    const v = f.via;
+    if (v.kind === 'lot') p.push(['lot', v.lot]);
+    else if (v.kind === 'find') p.push(...findQuery(v.ref));
+    else if (length(v) <= EXPR) p.push(['q', v.q], ['r', v.r], ['z', v.z]);
+    else return null;
+    p.push(['d', `${o.q - f.at.q}_${o.r - f.at.r}_${o.z - f.at.z}`]);
+  }
+  if ('wall' in at) p.push(['w', at.wall + 1], ['s', at.shelf + 1], ['v', at.vol + 1], ['p', at.page]);
+  else p.push(['x', at.x.toFixed(2)], ['y', at.zz.toFixed(2)], ['a', at.yaw.toFixed(2)]);
+  return withQuery(p);
 }
-export function bookUrl(q: number, r: number, z: number, b: BookRef): string {
+function withQuery(p: [string, string | number][]) {
   const u = new URL(location.href);
-  u.search = `?q=${q}&r=${r}&z=${z}&w=${b.wall + 1}&s=${b.shelf + 1}&v=${b.vol + 1}&p=${b.page}`;
+  u.search = `?${new URLSearchParams(p.map(([k, v]) => [k, String(v)]))}`;
   u.hash = '';
   return u.toString();
 }
@@ -104,11 +164,5 @@ export function readFind(): FindRef | null {
     page: int(u.get('p')) ?? undefined,
   };
 }
-export function findUrl(f: FindRef): string {
-  const u = new URL(location.href);
-  const sp = new URLSearchParams({ find: f.text, m: f.mode, n: String(f.seed) });
-  if (f.page) sp.set('p', String(f.page));
-  u.search = '?' + sp.toString();
-  u.hash = '';
-  return u.toString();
-}
+const findQuery = (f: FindRef): [string, string | number][] => [['find', f.text], ['m', f.mode], ['n', f.seed]];
+export const findUrl = (f: FindRef) => withQuery([...findQuery(f), ...(f.page ? [['p', f.page] as [string, number]] : [])]);

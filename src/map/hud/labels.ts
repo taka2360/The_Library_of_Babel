@@ -1,6 +1,6 @@
 import { smooth } from '../../util/math';
 import { P } from '../../world/layout';
-import { bearing } from '../../world/names';
+import { bearing, floorText } from '../../world/names';
 import { lengthText, sci } from '../scale';
 import { COOLC, FONT, GOLD, INK, shade, spaced, spacedC, txt } from './draw';
 import { chapterSize, chapterY } from './chapter';
@@ -83,7 +83,7 @@ function drawFloors(v: HudView, l: Label, a: number) {
     c.beginPath(); c.moveTo(x, y); c.lineTo(x + len, y); c.stroke();
     if (k === 0) shade(c, x + 78, y, 92, 24, f * 0.9);
     c.font = `${k === 0 ? 13 : 10}px ${FONT}`; c.fillStyle = k === 0 ? GOLD(1 * f) : COOLC(0.95 * f);
-    if (k === 0) spaced(c, `第 ${n} 階`, x + len + 8, y + 0.5, 1.5); else txt(c, `${n}`, x + len + 6, y + 0.5);
+    if (k === 0) spaced(c, `第 ${floorText(n)} 階`, x + len + 8, y + 0.5, 1.5); else txt(c, floorText(n), x + len + 6, y + 0.5);
   }
 }
 

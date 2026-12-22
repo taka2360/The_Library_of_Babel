@@ -1,13 +1,10 @@
+import type { TrueRoom } from '../world/far';
 import { ALPHABET } from '../world/layout';
 
 // 写像を計算するワーカーへの窓口。
 
-export interface LogInfo { sign: number; log: number; digits: number; head: string; tail: string }
-export interface Addr { q: string; r: string; z: string; local: number }
-export interface SearchResult {
-  verified: boolean; ms: number; book: string; pos: number; addr: Addr;
-  info: { q: LogInfo; r: LogInfo; z: LogInfo; dq: LogInfo; dr: LogInfo; dz: LogInfo };
-}
+export interface Addr extends TrueRoom { local: number }
+export interface SearchResult { verified: boolean; ms: number; book: string; pos: number; addr: Addr }
 
 const worker = new Worker(new URL('./babel.worker.ts', import.meta.url), { type: 'module' });
 let nextId = 1;
@@ -38,8 +35,19 @@ export function bookText(addr: Addr): Promise<string> {
   return call<{ text: string }>({ type: 'book', addr }).then((r) => r.text);
 }
 
-export function search(text: string, mode: 'contains' | 'only', seed: number, from: { q: number; r: number; z: number }) {
-  return call<SearchResult>({ type: 'search', text, mode, seed, from });
+export function search(text: string, mode: 'contains' | 'only', seed: number) {
+  return call<SearchResult>({ type: 'search', text, mode, seed });
+}
+
+/** くじ（16 進 24 桁）の指す室。館のどの室も、同じように当たりうる */
+export function drawRoom(lot: string): Promise<TrueRoom> {
+  return call<{ room: TrueRoom }>({ type: 'lot', lot }).then((r) => r.room);
+}
+export const newLot = () => [...crypto.getRandomValues(new Uint32Array(3))].map((v) => v.toString(16).padStart(8, '0')).join('');
+
+/** 図書館の中の座標か */
+export function insideLibrary(room: TrueRoom): Promise<boolean> {
+  return call<{ inside: boolean }>({ type: 'inside', room }).then((r) => r.inside);
 }
 
 /** 入力を図書館の 25 記号に寄せる。置き換えた内容も返す */

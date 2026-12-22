@@ -1,9 +1,16 @@
 import { hash01 } from '../util/random';
 import { cellState, regionAt } from './anomaly';
 import { THEMES } from './anomaly/theme';
+import { far, trueRoom, type Far } from './far';
 
 // 室の名と紋章。どちらも室の番号だけから決まり、同じ室はいつでも同じ名・同じ紋章になる。
 // 主題のある室（真紅の六角形など）は、その主題を名乗る。画面の表示とホールの道標が、ここを読む。
+//
+// 場所の書き方（請求記号）は「向きの頭文字·数」を東西・南北・上下の順に並べる。中心の軸は書かない。
+//   E·XII  N·III  A·IV            1 万室より内側。ローマ数字
+//   E·48,210  N·7                 1 兆室より内側。算用数字
+//   E·4821…9417  N·1370…0052      その外。はじめと終わりの 4 桁だけ（歩くと、終わりの桁が変わっていく）
+// 桁を略した室でも、名と紋章はほかの室と同じように決まる。
 
 const OF: [string, string][] = [
   ['眠る', 'Sleeping'], ['忘れられた', 'Forgotten'], ['沈黙の', 'Silent'], ['燃え残りの', 'Smouldering'], ['欠けた', 'Broken'], ['影のない', 'Shadowless'], ['数えられぬ', 'Uncounted'], ['伏せられた', 'Veiled'],
@@ -47,13 +54,19 @@ export function regionName(q: number, r: number, z: number): RoomName & { id: st
 }
 
 // ── 方角 ── yaw 0（-Z）を北とする。室は東西、回廊は南北、階は上下に並ぶ
-export interface Axis { n: string; /** ローマ数字 */ num: string; ja: string; en: string; sign: number }
-export function axes(q: number, r: number, z: number): [Axis, Axis, Axis] {
-  const ax = (v: number, ja: string, en: string): Axis => {
-    const s = Math.sign(v), i = s > 0 ? 0 : 1;
-    return { n: Math.abs(v).toLocaleString('en-US'), num: roman(v), sign: s, ja: s ? ja[i] : '', en: s ? en.split(' ')[i] : 'Origin' };
+export interface Axis { /** 数。中心なら空 */ num: string; /** 途中を略したときの、もとの桁数 */ digits: number; en: string; sign: number }
+export function axes(q: number, r: number, z: number, f: Far | null = far()): [Axis, Axis, Axis] {
+  const t = trueRoom({ q, r, z }, f);
+  const ax = (v: string, en: string): Axis => {
+    const s = v === '0' ? 0 : v[0] === '-' ? -1 : 1, m = s < 0 ? v.slice(1) : v, long = m.length > 12;
+    return { num: m.length < 5 ? roman(Number(m)) : long ? `${m.slice(0, 4)}…${m.slice(-4)}` : Number(m).toLocaleString('en-US'), digits: long ? m.length : 0, sign: s, en: s ? en.split(' ')[s > 0 ? 0 : 1] : 'Origin' };
   };
-  return [ax(r, '東西', 'East West'), ax(q, '南北', 'South North'), ax(z, '上下', 'Above Below')];
+  return [ax(t.r, 'East West'), ax(t.q, 'South North'), ax(t.z, 'Above Below')];
+}
+/** 階の目盛りに書く番号。遠い一帯では、終わりの 3 桁だけ（場所が狭いので、符号も略す） */
+export function floorText(z: number): string {
+  const f = far(), v = f ? trueRoom({ q: 0, r: 0, z }, f).z : String(z), m = v.replace('-', '');
+  return m.length > 6 ? `…${m.slice(-3)}` : (v[0] === '-' ? '−' : '') + m;
 }
 const ROMAN: [number, string][] = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
 /** ローマ数字。4000 からは古い書き方にならい、千の位を M の前に掛ける（4,234 = IV·M·CCXXXIV）。0 は書けないので空 */
@@ -63,9 +76,9 @@ export function roman(v: number): string {
   for (const [k, t] of ROMAN) while (n >= k) { s += t; n -= k; }
   return s;
 }
-/** 請求記号を一行で書くとき: 「E·XII  N·III  A·IV」。中心なら空 */
-export const bearing = (q: number, r: number, z: number) => axes(q, r, z).filter((a) => a.sign).map((a) => `${a.en[0]}·${a.num}`).join('  ');
-export const placeLine = (q: number, r: number, z: number) => [roomName(q, r, z).en, bearing(q, r, z)].filter(Boolean).join('　');
+/** 請求記号を一行で書くとき。中心なら空 */
+export const bearing = (q: number, r: number, z: number, f: Far | null = far()) => axes(q, r, z, f).filter((a) => a.sign).map((a) => `${a.en[0]}·${a.num}`).join('  ');
+export const placeLine = (q: number, r: number, z: number, f: Far | null = far()) => [roomName(q, r, z).en, bearing(q, r, z, f)].filter(Boolean).join('　');
 
 // ── 紋章 ── 六角の枠の中に、六回対称で鏡映しの線を室ごとに選んで彫る
 const NODES: [number, number][] = [[0.2, 0], [0.2, 30], [0.42, 0], [0.42, 30], [0.64, 0], [0.64, 15], [0.64, 30], [0.8, 0], [0.86, 30]];

@@ -1,6 +1,7 @@
 import { A, D, H, HALL_HW, P, PASS, SHAFT_A, SHELF_DEPTH, SHELF_WALLS, SIDE_ROOM, STAIR_R, STAIR_X } from '../world/layout';
 import { fit } from './compass';
 import { TAU } from '../util/math';
+import { floorText } from '../world/names';
 
 // 足元の平面図。館内と同じ寸法で描き、向いているほうを上にして回す。通った室には灯りが残る。
 // 右の縁は階の目盛り。螺旋階段を上り下りすると、段に合わせて動く。
@@ -103,10 +104,10 @@ export class FloorPlan {
       const near = Math.max(0, 1 - Math.abs(y - cy) / (h * 0.52));
       c.fillStyle = `rgba(244,213,156,${j ? 0.45 * near : near})`;
       c.fillRect(x, y, (j ? 4 : 10) * u, Math.max(1, u));
-      if (!j && i !== floor) { c.font = `${11 * u}px "Palatino Linotype", Palatino, serif`; c.fillText(String(i).replace('-', '−'), x + 15 * u, y); }
+      if (!j && i !== floor) { c.font = `${11 * u}px "Palatino Linotype", Palatino, serif`; c.fillText(floorText(i), x + 15 * u, y); }
     }
-    const fy = cy - (floor - now) * step, label = String(floor).replace('-', '−');
-    c.font = `700 ${(label.length > 4 ? 12 : 19) * u}px "Palatino Linotype", Palatino, serif`; c.fillStyle = '#fff1d6'; c.fillText(label, x + 15 * u, fy);
+    const fy = cy - (floor - now) * step, label = floorText(floor);
+    c.font = `700 ${(label.length > 3 ? 12 : 19) * u}px "Palatino Linotype", Palatino, serif`; c.fillStyle = '#fff1d6'; c.fillText(label, x + 15 * u, fy);
     c.fillStyle = '#fff1d6'; c.beginPath(); c.moveTo(x - 2 * u, cy); c.lineTo(x - 9 * u, cy - 5 * u); c.lineTo(x - 9 * u, cy + 5 * u); c.closePath(); c.fill();
     c.shadowBlur = 0;
   }

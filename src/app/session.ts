@@ -4,12 +4,12 @@ import type { Hud } from '../ui/hud';
 import type { TitleUI } from '../ui/title';
 import type { TouchControls } from '../ui/touch';
 
-// いま何をしているか（歩く・読む・立体図・探す）と、館内へ戻る／止まるの切り替え。
+// いま何をしているか（歩く・読む・立体図・探す・別の室へ）と、館内へ戻る／止まるの切り替え。
 //
 // 本や立体図を閉じた直後は、ブラウザがマウスの固定を断ることがある（Esc で閉じたときなど）。
 // そのあいだも題の画面には戻さず、そのまま歩けるようにして、次のクリックかキーで固定し直す（resuming）。
 
-export type Mode = 'walk' | 'reading' | 'map' | 'search';
+export type Mode = 'walk' | 'reading' | 'map' | 'search' | 'warp';
 
 export class Session {
   mode: Mode = 'walk';

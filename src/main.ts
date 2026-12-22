@@ -9,10 +9,12 @@ import { Whereabouts } from './app/place';
 import { Session, type Mode } from './app/session';
 import { Footing } from './app/sounds';
 import { Sway } from './app/sway';
+import { Travel } from './app/travel';
 import { Ambience } from './audio/ambience';
 import { libraryReady } from './book/library';
 import { pickBook, type Hit } from './book/picking';
 import { Reader } from './book/reader';
+import { localIndex } from './book/text';
 import { MapView } from './map/MapView';
 import { setObstacles } from './player/collision';
 import { Player } from './player/controls';
@@ -25,12 +27,14 @@ import { PropShadows } from './render/propShadow';
 import { AutoQuality, gpuName, initialQuality } from './render/quality';
 import { LampShadows } from './render/shadow';
 import { paintMaterials } from './render/textures';
-import { copyText, loadSettings, placeUrl, saveSettings } from './state/persist';
+import { copyText, loadSettings, saveSettings } from './state/persist';
 import { Hud } from './ui/hud';
 import { SearchUI } from './ui/search';
 import { TitleUI } from './ui/title';
 import { TouchControls } from './ui/touch';
+import { WarpUI } from './ui/warp';
 import { DriftField } from './world/drift';
+import { far } from './world/far';
 import { createDust } from './world/dust';
 import { LampField } from './world/lamps';
 import { A, D, H, HALL_HW, P } from './world/layout';
@@ -96,11 +100,12 @@ const title = new TitleUI(settings, applySettings, {
   enter,
   search: () => { audio.start(); desk.openSearch(); },
   map: () => { audio.start(); desk.openMap(); },
+  warp: () => { audio.start(); travel.open(); },
   share: async () => {
-    const ok = await copyText(placeUrl(place.current()));
-    title.status(ok ? 'この場所の URL をコピーしました' : 'コピーできませんでした');
+    const url = place.url();
+    title.status(!url ? '座標が長すぎて、URL にできません' : await copyText(url) ? 'この場所の URL をコピーしました' : 'コピーできませんでした');
   },
-  home: () => place.home(),
+  home: () => { place.home(); desk.reaim(); },
   tick: () => audio.tick(),
 });
 applySettings();
@@ -110,6 +115,7 @@ const touch: TouchControls = new TouchControls(canvas, player, () => session.mod
 const session: Session = new Session(canvas, player, title, hud, touch, auto);
 session.onPause = () => place.show();
 const desk = new BookDesk({ player, reader, search, map, title, hud, audio, session });
+const travel = new Travel({ player, place, desk, warp: new WarpUI(), search, title, hud, audio, session });
 
 const clock = new THREE.Clock();
 const ear = () => ({
@@ -126,8 +132,9 @@ place.autosave(() => !!streamer, () => session.mode === 'walk');
 function enter() {
   if (!streamer) return;
   audio.start();
-  const { pendingFind: find, pendingBook: book } = place;
-  if (find) { place.pendingFind = null; desk.runShared(find); }
+  const { pendingFind: find, pendingBook: book, pendingTrip: trip } = place;
+  if (trip) { place.pendingTrip = null; travel.follow(trip); }
+  else if (find) { place.pendingFind = null; desk.runShared(find); }
   else if (book) { place.pendingBook = null; desk.openShared(book); }
   else session.resume();
 }
@@ -169,6 +176,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); if (session.walking && !e.repeat) player.leap.press(player); }
   if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey && !e.repeat && session.walking && !player.leap.away) player.auto.toggle(player);
   if (e.code === 'KeyM') desk.openMap();
+  if (e.code === 'KeyG' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); travel.open(); }
   if (e.code === 'KeyF') { e.preventDefault(); desk.openSearch(); }
   if (e.code === 'KeyH' && session.walking) {
     settings.hud = NEXT_HUD[settings.hud]; applySettings(); title.sync();
@@ -198,10 +206,13 @@ function followCell() {
 function lookForBook() {
   camera.getWorldDirection(dir);
   const h: Hit | null = desk.hover = player.onStair || player.leap.away || !session.walking ? null : pickBook(camera.position, dir);
-  material.uniforms.uHoverId.value = h ? h.index : -1;
   touch.update({ jump: player.leap.action(player), book: !!h, auto: player.auto.active });
-  if (h) material.uniforms.uHoverOff.value.set(h.dr * P, 0, h.dq * D);
-  hud.book(h && { q: player.q + h.dq, r: player.r + h.dr, z: player.z, wall: h.wall, shelf: h.shelf, vol: h.vol });
+  // 見つめている本を明るくする。なければ、探した本が近くにあるとき、それを明るくして目印にする
+  const f = far(), v = f?.via.kind === 'find' ? f.via : null, u = material.uniforms;
+  if (h) { u.uHoverId.value = h.index; u.uHoverOff.value.set(h.dr * P, 0, h.dq * D); }
+  else if (v) { u.uHoverId.value = localIndex(v); u.uHoverOff.value.set((f!.at.r - player.r) * P, (f!.at.z - player.z) * H, (f!.at.q - player.q) * D); }
+  else u.uHoverId.value = -1;
+  hud.book(h && { q: player.q + h.dq, r: player.r + h.dr, z: player.z, far: f, wall: h.wall, shelf: h.shelf, vol: h.vol });
 }
 
 function updateLibrary(streamer: LibraryStreamer, t: number, dt: number) {
@@ -255,6 +266,7 @@ async function init() {
   await maps.ready;
   await post.warmUp([...s.meshes, drifts.group, dust]);
   scene.add(drifts.group, dust, ...s.meshes, s.props.group);
+  place.built();
   title.setReady();
   exposeDebug(player, place, s, drifts, { lamps, eye, renderer, post, material, camera, reader, map, audio, openBook: (h: Hit) => desk.open(h), setMode: (m: Mode) => session.setMode(m) });
 }

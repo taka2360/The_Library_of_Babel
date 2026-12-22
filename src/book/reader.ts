@@ -120,10 +120,10 @@ export class Reader {
 
   private layout() { this.el.classList.toggle('single', !wide.matches); }
 
+  private status(t: string) { this.el.querySelector('.status')!.textContent = t; }
   private flash(t: string) {
-    const el = this.el.querySelector('.status') as HTMLElement;
-    el.textContent = t;
-    setTimeout(() => { el.textContent = ''; }, 2500);
+    this.status(t);
+    setTimeout(() => this.status(''), 2500);
   }
 
   get isOpen() { return this.book !== null; }
@@ -135,6 +135,7 @@ export class Reader {
     this.highlight = highlight;
     this.text = null;
     this.zoom(false);
+    this.status('');
     this.el.classList.add('open');
     this.el.focus({ preventScroll: true });
     const { name, mark } = bookRoom(b);
@@ -150,6 +151,12 @@ export class Reader {
       this.text = t;
       this.settle = performance.now();
       if (reduced.matches) this.spread();
+    }, (e) => {
+      console.error('[babel] book', e);
+      if (tk !== this.token || !this.book) return;
+      this.token++; // うごめく文字を止める
+      this.spread();
+      this.status('本文を計算できませんでした。頁を読み込み直してください');
     });
   }
 

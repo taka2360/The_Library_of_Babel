@@ -18,7 +18,15 @@ worker.onmessage = (e) => {
   pending.delete(e.data.id);
   if (e.data.ok) p.res(e.data); else p.rej(new Error(e.data.error));
 };
+// ワーカーそのものが動かなかったとき。いま待っている側も、これから頼む側も、待たせたままにしない
+let dead: Error | null = null;
+worker.onerror = (e) => {
+  dead = new Error(e.message || 'ワーカーを読み込めませんでした');
+  for (const p of pending.values()) p.rej(dead);
+  pending.clear();
+};
 function call<T>(msg: object): Promise<T> {
+  if (dead) return Promise.reject(dead);
   const id = nextId++;
   return new Promise((res, rej) => { pending.set(id, { res, rej }); worker.postMessage({ id, ...msg }); });
 }

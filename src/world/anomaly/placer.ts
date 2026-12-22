@@ -1,4 +1,4 @@
-import { A, D, HALL_HW, PASS, PASS_DOOR, RAIL_H, SHAFT_A, SHELF_DEPTH, STAIR_R, STAIR_X, STAIR_Z } from '../layout';
+import { A, BOOK_D, BOOK_H, D, HALL_HW, PASS, PASS_DOOR, RAIL_H, SHAFT_A, SHELF_DEPTH, STAIR_R, STAIR_X, STAIR_Z } from '../layout';
 import { hexPoly } from '../geo';
 import { laneZ } from '../../player/autowalk';
 import { ITEMS, ITEM_INDEX, ItemId } from './items';
@@ -102,8 +102,8 @@ export class Placer {
   // ── よく使う組み立て ──
   /** 本を 1 冊、平らに。返り値は厚み */
   book(x: number, y: number, z: number, yaw: number, rnd: () => number, o: PutOptions = {}): number {
-    const t = 0.032 + rnd() * 0.03;
-    this.put('book', x, y, z, { yaw, tint: rnd(), ...o, s: [0.17 + rnd() * 0.05, t, 0.24 + rnd() * 0.06] });
+    const t = 0.045 + rnd() * 0.003; // 棚の本と同じ判型
+    this.put('book', x, y, z, { yaw, tint: rnd(), ...o, s: [BOOK_D - rnd() * 0.005, t, BOOK_H - rnd() * 0.004] });
     return t;
   }
   /** 積み上がった本。lean = 傾き具合 */

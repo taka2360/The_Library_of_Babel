@@ -6,7 +6,7 @@ import * as THREE from 'three';
 
 /** 層の番号と、絵 1 枚ぶんの大きさ（m）。シェーダーの LAYER と一致させる */
 export const LAYERS = [
-  { id: 'WOOD', w: 0.5, h: 2.0 }, { id: 'HIDE', w: 0.16, h: 0.16 }, { id: 'PLASTER', w: 1.7, h: 1.7 }, { id: 'STONE', w: 1.3, h: 1.3 },
+  { id: 'WOOD', w: 0.6, h: 2.4 }, { id: 'HIDE', w: 0.16, h: 0.16 }, { id: 'PLASTER', w: 1.7, h: 1.7 }, { id: 'STONE', w: 1.3, h: 1.3 },
   { id: 'METAL', w: 0.42, h: 0.42 }, { id: 'CLOTH', w: 0.09, h: 0.09 }, { id: 'MARBLE', w: 1.9, h: 1.9 },
 ] as const;
 
@@ -31,17 +31,21 @@ vec3 cells(vec2 p, vec2 per, float s) {
 `;
 /** それぞれの絵: height(p) = 高さ（mm）、look(p, h, 粗さ) = 色の倍率と予備 */
 const DRAW: Record<(typeof LAYERS)[number]['id'], string> = {
-  // 板目: 年輪の帯が節のまわりでゆがみ、導管が縦に細く走る
+  // 板目: 丸太を挽いた断面。年輪は軸からの距離で決まり、軸の深さが長さの向きにうねるので、山形の杢（もく）が立つ
   WOOD: /* glsl */ `
-    float warp(vec2 p) { return fb(p, vec2(2, 1), 4, 3.0) * 0.16 + fb(p, vec2(5, 2), 3, 9.0) * 0.035; }
-    float rings(vec2 p) { float t = (p.x + warp(p)) * 21.0; t = fract(t); return smoothstep(0.0, 0.72, t) * smoothstep(1.0, 0.9, t); }
-    float pores(vec2 p) { vec3 c = cells(p, vec2(150, 30), 5.0); vec3 d = cells(p + 0.37, vec2(260, 46), 15.0); float k = smoothstep(0.30, 0.10, c.x) * step(0.45, c.z); return max(k, 0.6 * smoothstep(0.26, 0.10, d.x) * step(0.5, d.z)); }
-    float height(vec2 p) { return -0.11 * pores(p) * (0.5 + 0.8 * rings(p)) + 0.035 * rings(p) + 0.03 * fb(p, vec2(90, 6), 3, 33.0) + 0.10 * fb(p, vec2(3, 2), 3, 41.0); }
+    float rings(vec2 p, out float t) {
+      float s = sin(3.14159265 * (p.x - 0.5 + 0.045 * fb(p, vec2(3, 2), 3, 3.0))), d = 0.42 + 0.26 * sin(6.2831853 * p.y) + 0.20 * fb(p, vec2(1, 3), 3, 9.0);
+      float r = sqrt(d * d + 0.95 * s * s) * 17.0 + 0.6 * fb(p, vec2(6, 3), 3, 13.0);
+      r += 0.35 * sin(r * 1.7); t = fract(r); return smoothstep(0.10, 0.90, t) * smoothstep(1.0, 0.92, t);
+    }
+    float pores(vec2 p, float k) { vec3 c = cells(p, vec2(170, 34), 5.0), d = cells(p + 0.37, vec2(300, 52), 15.0); return max(smoothstep(0.30, 0.12, c.x) * step(0.62 - 0.3 * k, c.z), 0.55 * smoothstep(0.26, 0.10, d.x) * step(0.6, d.z)); }
+    float height(vec2 p) { float t, r = rings(p, t); return -0.075 * pores(p, r) + 0.018 * r + 0.016 * fb(p, vec2(110, 6), 3, 33.0) + 0.05 * fb(p, vec2(3, 2), 3, 41.0); }
     vec4 look(vec2 p, float h, out float rough) {
-      float r = rings(p), k = pores(p), f = fb(p, vec2(120, 5), 3, 51.0), m = fb(p, vec2(3, 2), 4, 61.0), ray = smoothstep(0.35, 0.7, gn(p, vec2(40, 14), 71.0));
-      vec3 c = mix(vec3(1.10, 1.07, 1.02), vec3(0.74, 0.66, 0.59), r * 0.72);
-      c *= 1.0 + 0.34 * f + 0.30 * m; c *= 1.0 + 0.10 * ray; c *= mix(vec3(1.0), vec3(0.42, 0.36, 0.32), k * 0.8);
-      rough = 0.42 + 0.16 * k + 0.09 * m + 0.10 * r + 0.07 * f;
+      float t, r = rings(p, t), k = pores(p, r), f = fb(p, vec2(150, 5), 3, 51.0), g = fb(p, vec2(34, 2), 3, 55.0), m = fb(p, vec2(3, 2), 4, 61.0);
+      float fig = fb(p + vec2(0.0, 0.02 * f), vec2(3, 16), 3, 71.0); // 繊維の向きの揺れが、光を縞に返す（縮み杢）
+      vec3 c = mix(vec3(1.12, 1.07, 1.00), vec3(0.60, 0.52, 0.46), r * r * (0.62 + 0.4 * fb(p, vec2(5, 2), 3, 91.0)));
+      c *= 1.0 + 0.30 * f + 0.26 * g + 0.34 * m; c *= 1.0 + 0.26 * fig; c *= mix(vec3(1.0), vec3(0.38, 0.33, 0.30), k * 0.75);
+      rough = 0.27 + 0.20 * k + 0.07 * m + 0.05 * r + 0.05 * f;
       return vec4(c, 0.5 + 0.5 * m);
     }`,
   // なめし革: 大小のしぼと、曲げじわ、擦れ
@@ -53,11 +57,11 @@ const DRAW: Record<(typeof LAYERS)[number]['id'], string> = {
       vec3 c = vec3(0.66 + 0.36 * a) * (1.0 + 0.55 * m); c = mix(c, vec3(1.5, 1.38, 1.22), s * 0.45);
       rough = 0.50 - 0.10 * a + 0.22 * m + 0.14 * s; return vec4(c, 0.5 + 0.8 * m);
     }`,
-  // 漆喰: 鏝（こて）の跡と、毛すじのひび、砂粒
+  // 漆喰: 鏝（こて）で押さえた面のゆるいうねりと、まれに走る毛すじのひび
   PLASTER: /* glsl */ `
-    float crack(vec2 p) { vec2 q = p + 0.05 * vec2(fb(p, vec2(4), 4, 1.0), fb(p, vec2(4), 4, 2.0)); return smoothstep(0.018, 0.0, cells(q, vec2(3), 6.0).y) * smoothstep(-0.05, 0.25, gn(p, vec2(3), 14.0)); }
-    float height(vec2 p) { float t = abs(gn(p + 0.03 * gn(p, vec2(5), 7.0), vec2(9, 5), 5.0)); return 0.9 * fb(p, vec2(3), 4, 11.0) + 0.42 * smoothstep(0.0, 0.5, t) + 0.10 * fb(p, vec2(60), 4, 17.0) - 0.5 * crack(p); }
-    vec4 look(vec2 p, float h, out float rough) { float m = fb(p, vec2(2), 6, 23.0), s = fb(p, vec2(24), 4, 29.0); rough = 0.84 + 0.12 * s; vec3 c = vec3(0.98) * (1.0 + 0.32 * m + 0.14 * s); c *= mix(vec3(1.0), vec3(1.05, 0.97, 0.84), smoothstep(-0.1, 0.4, fb(p, vec2(3), 4, 37.0))); return vec4(c * (1.0 - 0.5 * crack(p)), 0.5 + m); }`,
+    float crack(vec2 p) { vec2 q = p + 0.09 * vec2(fb(p, vec2(5), 5, 1.0), fb(p, vec2(5), 5, 2.0)); return smoothstep(0.0075, 0.0, cells(q, vec2(2), 6.0).y) * smoothstep(0.12, 0.42, gn(p, vec2(2), 14.0)); }
+    float height(vec2 p) { float t = abs(gn(p + 0.03 * gn(p, vec2(5), 7.0), vec2(8, 5), 5.0)); return 0.55 * fb(p, vec2(3), 4, 11.0) + 0.24 * smoothstep(0.0, 0.5, t) + 0.055 * fb(p, vec2(70), 4, 17.0) - 0.4 * crack(p); }
+    vec4 look(vec2 p, float h, out float rough) { float m = fb(p, vec2(2), 6, 23.0), s = fb(p, vec2(24), 4, 29.0); rough = 0.74 + 0.14 * s + 0.10 * m; vec3 c = vec3(1.0) * (1.0 + 0.20 * m + 0.08 * s); c *= mix(vec3(1.0), vec3(1.04, 0.98, 0.88), smoothstep(-0.1, 0.4, fb(p, vec2(3), 4, 37.0))); return vec4(c * (1.0 - 0.45 * crack(p)), 0.5 + m); }`,
   // 石灰岩: 鑿（のみ）の浅い跡・穴・貝殻の粒
   STONE: /* glsl */ `
     float pits(vec2 p) { vec3 c = cells(p, vec2(46), 3.0), d = cells(p, vec2(120), 4.0); return max(smoothstep(0.28, 0.08, c.x) * step(0.72, c.z), 0.6 * smoothstep(0.3, 0.1, d.x) * step(0.62, d.z)); }
@@ -73,11 +77,15 @@ const DRAW: Record<(typeof LAYERS)[number]['id'], string> = {
     vec2 weave(vec2 p) { vec2 q = p * 40.0 + 0.12 * vec2(gn(p, vec2(14), 1.0), gn(p, vec2(14), 2.0)), f = fract(q) - 0.5; float o = mod(floor(q.x) + floor(q.y), 2.0); vec2 a = o > 0.5 ? f : f.yx; return vec2(sqrt(max(0.0, 1.0 - 4.0 * a.x * a.x)) * (0.55 + 0.45 * cos(a.y * 3.14159)), rnd(o > 0.5 ? vec2(floor(q.x), 0.0) : vec2(floor(q.y), 1.0), vec2(40), 6.0).x); }
     float height(vec2 p) { return 0.55 * weave(p).x + 0.05 * gn(p, vec2(160), 9.0); }
     vec4 look(vec2 p, float h, out float rough) { vec2 w = weave(p); rough = 0.93; return vec4(vec3((0.5 + 0.55 * w.x) * (0.85 + 0.3 * w.y)) * (1.0 + 0.3 * fb(p, vec2(5), 4, 15.0)), 0.5); }`,
-  // 磨いた床石: 雲のような斑と、枝分かれする細い脈、踏み減り
+  // 磨いた大理石: 雲のような斑。予備の成分に、枝分かれする脈の濃さ（白い石では灰、黒い石では白い脈になる）
   MARBLE: /* glsl */ `
-    float vein(vec2 p, float n, float s) { vec2 q = p + 0.11 * vec2(fb(p, vec2(3), 5, s), fb(p, vec2(3), 5, s + 7.0)); return pow(1.0 - min(1.0, abs(gn(q, vec2(n), s + 13.0)) * 2.4), 16.0) * smoothstep(-0.25, 0.4, gn(p, vec2(3), s + 17.0)); }
-    float height(vec2 p) { vec3 c = cells(p, vec2(90), 3.0); return 0.30 * fb(p, vec2(4), 4, 1.0) + 0.025 * fb(p, vec2(70), 3, 5.0) - 0.16 * smoothstep(0.22, 0.05, c.x) * step(0.9, c.z) - 0.05 * vein(p, 4.0, 31.0); }
-    vec4 look(vec2 p, float h, out float rough) { float m = fb(p, vec2(3), 6, 21.0), f = fb(p, vec2(22), 4, 25.0), a = vein(p, 4.0, 31.0), b = vein(p, 7.0, 47.0); rough = 0.27 + 0.16 * smoothstep(-0.3, 0.5, fb(p, vec2(4), 5, 61.0)) + 0.14 * f + 0.1 * a; vec3 c = vec3(1.0 + 0.75 * m + 0.26 * f); c = mix(c, vec3(1.95, 1.75, 1.42), 0.5 * a + 0.28 * b); return vec4(c, 0.5 + m); }`,
+    float vein(vec2 p, float n, float s, float w) { vec2 q = p + 0.13 * vec2(fb(p, vec2(3), 6, s), fb(p, vec2(3), 6, s + 7.0)); float a = abs(gn(q, vec2(n), s + 13.0)), t = smoothstep(-0.30, 0.45, gn(p, vec2(3), s + 17.0)); return t * (smoothstep(w * (0.35 + t), 0.0, a) + 0.35 * smoothstep(w * 5.0, 0.0, a)); }
+    float height(vec2 p) { vec3 c = cells(p, vec2(90), 3.0); return 0.16 * fb(p, vec2(4), 4, 1.0) + 0.008 * fb(p, vec2(70), 3, 5.0) - 0.07 * smoothstep(0.20, 0.05, c.x) * step(0.95, c.z); }
+    vec4 look(vec2 p, float h, out float rough) {
+      float m = fb(p, vec2(3), 6, 21.0), f = fb(p, vec2(22), 4, 25.0), a = vein(p, 3.0, 31.0, 0.030), b = vein(p, 7.0, 47.0, 0.022), d = vein(p, 13.0, 57.0, 0.03);
+      rough = 0.115 + 0.13 * smoothstep(-0.25, 0.55, fb(p, vec2(4), 5, 61.0)) + 0.06 * f + 0.05 * a; // 踏まれて曇った所と、磨かれた所
+      return vec4(vec3(1.0 + 0.42 * m + 0.14 * f) * mix(vec3(1.0), vec3(1.05, 0.98, 0.88), smoothstep(-0.2, 0.4, fb(p, vec2(2), 4, 67.0))), clamp(a + 0.55 * b + 0.3 * d, 0.0, 1.0));
+    }`,
 };
 
 export interface MaterialMaps { bump: THREE.Texture; tone: THREE.Texture; /** 描き終わり。これを待ってから使う */ ready: Promise<void> }

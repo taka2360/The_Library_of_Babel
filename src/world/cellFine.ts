@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import {
   A, S, CEIL, H, HALL_HW, D, SHAFT_A, RAIL_H, SHELF_DEPTH, SHELF_INNER_W, SHELF_LEVELS, SHELF_BASE, SHELF_PITCH,
   STAIR_X, STAIR_Z, STAIR_R, STAIR_POST, STAIR_STEPS, STAIR_ENTRY, BED_DOOR, PASS_DOOR, PASS, MIRROR, SIGN, SHELF_WALLS, ALL_SIDES,
-  LAMP_WALLS, LAMP_LOCAL_X, LAMP_INSET, LAMP_Y,
+  LAMP_WALLS, LAMP_LOCAL_X, LAMP_INSET, LAMP_Y, LAMP_R,
 } from './layout';
 import { Geo, M, PART_OF, variant, wallFrame, local, at, hexPoint, hexPoly } from './geo';
-import { curve, doorLeaf, facing, flow, hoop, loft, mould, panelling, pebble, plan, planOf, rect, slab, tube, turned, wallZ } from './form';
-import { BookRec, FRAME_W, FRAME_D, HALL_X0, HALL_X1, WALL_X0, WALL_X1, bookLayout } from './cell';
+import { curve, doorLeaf, facing, flow, loft, mould, panelling, pebble, plan, planOf, rect, slab, tube, turned, wallZ } from './form';
+import { BookRec, FRAME_W, FRAME_D, HALL_X0, HALL_X1, WALL_X0, WALL_X1, RAIL_BARS, bookLayout, coffer } from './cell';
 
 // いちばん近い室だけに使う形。寸法は cell.ts の遠景用と同じで、断面と面取りを本物の指物・石工・鋳物のように作り込む。
 
@@ -35,32 +35,29 @@ function room(g: Geo) {
   }
   // 天井際の蛇腹が部屋を一周する
   loft(g, W, hexPoly(A), CORNICE, M.WOOD, { inside: true, fine: 0.35 });
+  ceiling(g);
   railing(g);
 }
 
-/** 換気孔の手すり: 鋳物の親柱と轆轤目の手摺子、輪の並ぶ飾り帯 */
+/** 天井: 肋のあいだに、漆喰の繰形を一重だけ回す */
+function ceiling(g: Geo) {
+  for (const phi of ALL_SIDES) loft(g, plan(), coffer(phi, 0), [[-0.036, CEIL], [-0.035, CEIL - 0.006], [-0.028, CEIL - 0.009], [-0.024, CEIL - 0.018], [-0.014, CEIL - 0.027], [-0.004, CEIL - 0.030], [0.005, CEIL - 0.036], [0.014, CEIL - 0.037], [0.021, CEIL - 0.032], [0.023, CEIL - 0.024], [0.030, CEIL - 0.021], [0.036, CEIL - 0.012], [0.038, CEIL]], M.CEILING, { fine: 0.4 });
+}
+
+/** 換気孔の手すり: とても低い。轆轤目の手摺子と、手の当たる笠木だけ */
 function railing(g: Geo) {
-  const rA = SHAFT_A + 0.05, poly = hexPoly(rA), W = plan(), T = RAIL_H + 0.018;
-  g.noShadow = true; // 影はシェーダーが計算する（頂点に焼くには細かすぎる）
+  const rA = SHAFT_A + 0.05, poly = hexPoly(rA), W = plan(), T = RAIL_H + 0.018, m = RAIL_H * 0.5 + 0.07;
   const ring = (prof: P2[]) => loft(g, W, poly, [...prof, prof[0]], M.BRASS, { deg: 62 });
   // 笠木: 手の当たる上面が丸い、手擦れした断面
   ring([[-0.012, T - 0.046], [0.012, T - 0.046], [0.014, T - 0.038], [0.022, T - 0.034], [0.031, T - 0.026], [0.033, T - 0.016], [0.029, T - 0.007], [0.018, T - 0.0015], [0, T], [-0.018, T - 0.0015], [-0.029, T - 0.007], [-0.033, T - 0.016], [-0.031, T - 0.026], [-0.022, T - 0.034], [-0.014, T - 0.038]]);
-  for (const [y, w, h] of [[0.845, 0.008, 0.012], [0.185, 0.0105, 0.016]]) ring([[-w * 0.6, y - h / 2], [w * 0.6, y - h / 2], [w, y - h * 0.3], [w, y + h * 0.3], [w * 0.6, y + h / 2], [-w * 0.6, y + h / 2], [-w, y + h * 0.3], [-w, y - h * 0.3]]);
-  const post: P2[] = [[0.043, 0.1], [0.043, 0.112], [0.038, 0.117], [0.036, 0.13], [0.04, 0.138], [0.036, 0.147], [0.026, 0.156], [0.0245, 0.2], [0.0215, 0.44], [0.0215, 0.455], [0.027, 0.462], [0.029, 0.47], [0.027, 0.478], [0.0225, 0.486], [0.031, 0.512], [0.034, 0.535], [0.031, 0.558], [0.0225, 0.584], [0.027, 0.592], [0.029, 0.6], [0.027, 0.608], [0.0215, 0.615], [0.0215, 0.63], [0.0245, 0.8], [0.0245, 0.83], [0.031, 0.836], [0.031, 0.856], [0.0245, 0.862], [0.0245, 0.955], [0.03, 0.965], [0.03, T + 0.001], [0.037, T + 0.004], [0.037, T + 0.011], [0.03, T + 0.016], [0.022, T + 0.024], [0.01, T + 0.03], [0, T + 0.031]];
-  const bal: P2[] = [[0.0165, 0.1], [0.0165, 0.108], [0.013, 0.114], [0.0085, 0.12], [0.0082, 0.42], [0.0082, 0.455], [0.0125, 0.462], [0.0125, 0.468], [0.0082, 0.474], [0.0135, 0.492], [0.0175, 0.512], [0.0185, 0.53], [0.0175, 0.548], [0.0135, 0.568], [0.0082, 0.586], [0.0125, 0.592], [0.0125, 0.598], [0.0082, 0.605], [0.0082, 0.64], [0.0085, RAIL_H - 0.02]];
+  { const y = 0.185, w = 0.0105, h = 0.016; ring([[-w * 0.6, y - h / 2], [w * 0.6, y - h / 2], [w, y - h * 0.3], [w, y + h * 0.3], [w * 0.6, y + h / 2], [-w * 0.6, y + h / 2], [-w, y + h * 0.3], [-w, y - h * 0.3]]); }
+  const post: P2[] = [[0.043, 0.1], [0.043, 0.112], [0.038, 0.117], [0.036, 0.13], [0.04, 0.138], [0.036, 0.147], [0.026, 0.156], [0.0235, 0.2], [0.0215, m - 0.1], [0.027, m - 0.093], [0.029, m - 0.085], [0.027, m - 0.077], [0.0225, m - 0.069], [0.031, m - 0.026], [0.034, m], [0.031, m + 0.026], [0.0225, m + 0.069], [0.027, m + 0.077], [0.029, m + 0.085], [0.027, m + 0.093], [0.0215, m + 0.1], [0.0235, RAIL_H - 0.05], [0.03, RAIL_H - 0.035], [0.03, T + 0.001], [0.037, T + 0.004], [0.037, T + 0.011], [0.03, T + 0.016], [0.022, T + 0.024], [0.01, T + 0.03], [0, T + 0.031]];
+  const bal: P2[] = [[0.0165, 0.1], [0.0165, 0.108], [0.013, 0.114], [0.0085, 0.12], [0.0082, m - 0.075], [0.0125, m - 0.068], [0.0125, m - 0.062], [0.0082, m - 0.056], [0.0135, m - 0.038], [0.0175, m - 0.018], [0.0185, m], [0.0175, m + 0.018], [0.0135, m + 0.038], [0.0082, m + 0.056], [0.0125, m + 0.062], [0.0125, m + 0.068], [0.0082, m + 0.075], [0.0085, RAIL_H - 0.02]];
   for (let i = 0; i < 6; i++) {
-    const [ax, az] = poly[i], [bx, bz] = poly[(i + 1) % 6], yaw = Math.atan2(-(bz - az), bx - ax);
-    turned(g, at(ax, 0, az), post, 18, M.BRASS);
-    for (let k = 0; k < 8; k++) {
-      const p = (s: number) => [ax + (bx - ax) * s, az + (bz - az) * s];
-      if (k) { const [x, z] = p(k / 8); turned(g, at(x, 0, z), bal, 10, M.BRASS); }
-      const [x, z] = p((k + 0.5) / 8), F = at(x, 0.9085, z).multiply(new THREE.Matrix4().makeRotationY(yaw));
-      hoop(g, F, 0.049, 0.0055, 20, 6, M.BRASS);
-      pebble(g, F, 0.013, 0.013, 0.008, M.BRASS, 8, 6);
-      for (let q = 0; q < 4; q++) { const a = (q * Math.PI) / 2 + Math.PI / 4; tube(g, [v(Math.cos(a) * 0.01, Math.sin(a) * 0.01, 0).applyMatrix4(F), v(Math.cos(a) * 0.046, Math.sin(a) * 0.046, 0).applyMatrix4(F)], 0.0032, 5, M.BRASS); }
-    }
+    const [ax, az] = poly[i], [bx, bz] = poly[(i + 1) % 6];
+    turned(g, at(ax, 0, az), post, 24, M.BRASS);
+    for (let k = 1; k < RAIL_BARS; k++) turned(g, at(ax + ((bx - ax) * k) / RAIL_BARS, 0, az + ((bz - az) * k) / RAIL_BARS), bal, 14, M.BRASS);
   }
-  g.noShadow = false;
 }
 
 function shelfWall(g: Geo, wi: number, phi: number) {
@@ -78,6 +75,15 @@ function shelfWall(g: Geo, wi: number, phi: number) {
     slab(g, local(F, 0, y - 0.0125, SHELF_DEPTH / 2 - 0.002), SHELF_INNER_W + 0.002, 0.025, SHELF_DEPTH - 0.012, 0.002, M.WOOD, { fine: 0.12, skip: '-z+x-x' });
     // 棚口の押し縁
     if (k < SHELF_LEVELS) mould(g, F, -iw, iw, [[SHELF_DEPTH - 0.02, y - 0.034], [SHELF_DEPTH - 0.002, y - 0.034], [SHELF_DEPTH + 0.003, y - 0.031], [SHELF_DEPTH + 0.003, y - 0.026], [SHELF_DEPTH, y - 0.024], [SHELF_DEPTH, y - 0.019], [SHELF_DEPTH + 0.005, y - 0.014], [SHELF_DEPTH + 0.005, y - 0.006], [SHELF_DEPTH + 0.001, y - 0.001], [SHELF_DEPTH - 0.012, y - 0.0004]], M.WOOD, 0.25);
+  }
+  // 棚の番号: 棚口の真鍮の札に、刻んだ数字
+  for (let k = 0; k < SHELF_LEVELS; k++) {
+    const G = local(F, 0, SHELF_BASE + k * SHELF_PITCH - 0.0165, SHELF_DEPTH + 0.004), ink = (x: number, tilt: number, h = 0.0155) => slab(g, G.clone().multiply(new THREE.Matrix4().makeTranslation(x, 0, 0.0034)).multiply(new THREE.Matrix4().makeRotationZ(tilt)), 0.0021, h, 0.0009, 0.0003, M.DARKWOOD, { skip: '-z' });
+    loft(g, G, rect(-0.047, -0.0135, 0.047, 0.0135), [[0, -0.004], [0, 0.0035], [-0.001, 0.0048], [-0.0025, 0.0048], [-0.0035, 0.0032]], M.BRASS, { capB: true });
+    for (const s of [-1, 1]) turned(g, facing(G, s * 0.0385, 0, 0.003), [[0.003, 0], [0.0028, 0.0011], [0, 0.0017]], 10, M.BRASS);
+    const n = SHELF_LEVELS - k, vee = (x: number) => { ink(x - 0.0024, 0.27, 0.0162); ink(x + 0.0024, -0.27, 0.0162); };
+    if (n <= 3) for (let i = 0; i < n; i++) ink((i - (n - 1) / 2) * 0.0062, 0);
+    else if (n === 4) { ink(-0.0068, 0); vee(0.0028); } else vee(0);
   }
   const outer = iw + up, U = (x: number, d: number): P2[] => [[-x, 0], [-x, d], [x, d], [x, 0]];
   loft(g, L, U(outer, SHELF_DEPTH), [[0.026, 0], [0.026, 0.052], [0.022, 0.056], [0.021, 0.061], [0.016, 0.066], [0.009, 0.07], [0.006, 0.0745], [0, 0.0745]], M.WOOD, { open: true, fine: 0.3 });
@@ -156,33 +162,30 @@ function book(g: Geo, rec: BookRec, idx: number, wear: number, round: number) {
   g.tri(T(-px, py, zf), T(px, py, zf), T(0, py, hz - 0.004), N(0, 1, 0), [0, d], [px * 2, d], [px, d + 0.01], M.BOOK, page);
 }
 
-/** 灯りの実を吊る腕金: 蔓が巻き、萼が実を抱く */
+/** 灯り: 腕木から下がる、球形の果実 */
 function lamp(g: Geo, phi: number) {
-  const F = wallFrame(phi, A), lx = LAMP_LOCAL_X, fz = LAMP_INSET, wall = 0.195;
+  const F = wallFrame(phi, A), lx = LAMP_LOCAL_X, fz = LAMP_INSET, wall = 0.195, r = LAMP_R;
   g.noShadow = true;
   // 座金は柱頭の下に。楕円の盾形
-  turned(g, facing(F, lx, 2.3, 0.166).multiply(new THREE.Matrix4().makeScale(0.8, 1, 1.25)), curve([[0.05, 0], [0.05, 0.005], [0.044, 0.009], [0.038, 0.008], [0.03, 0.012], [0.02, 0.02], [0.012, 0.028]], 2), 24, M.BRASS);
-  const arm = flow([[lx, 2.3, wall - 0.01], [lx, 2.312, wall + 0.05], [lx, 2.352, wall + 0.115], [lx, 2.352, fz - 0.035], [lx, 2.305, fz], [lx, 2.262, fz]], 40, F);
-  tube(g, arm, (t) => 0.0105 - 0.0045 * t, 12, M.BRASS);
-  // 蔓の渦
-  const curl = (cy: number, cz: number, r: number, turns: number, from: number, dir: number) => Array.from({ length: 34 }, (_, i) => { const t = i / 33, a = from + dir * t * turns * Math.PI * 2, q = r * Math.pow(1 - t, 0.8) + 0.004; return v(lx, cy + Math.sin(a) * q, cz + Math.cos(a) * q).applyMatrix4(F); });
-  tube(g, curl(2.272, wall + 0.062, 0.044, 1.35, Math.PI * 0.75, -1), (t) => 0.0062 * (1 - 0.55 * t), 8, M.BRASS);
-  tube(g, curl(2.318, wall + 0.142, 0.03, 1.2, Math.PI * 0.35, 1), (t) => 0.005 * (1 - 0.5 * t), 8, M.BRASS);
-  for (const q of [0.24, 0.52]) { const c = arm[Math.round(q * 40)], d = arm[Math.round(q * 40) + 1].clone().sub(c).normalize(); turned(g, new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(v(0, 1, 0), d)).setPosition(c), [[0.008, -0.009], [0.0135, -0.005], [0.015, 0], [0.0135, 0.005], [0.008, 0.009]], 14, M.BRASS); }
+  turned(g, facing(F, lx, 2.3, 0.166).multiply(new THREE.Matrix4().makeScale(0.8, 1, 1.25)), curve([[0.05, 0], [0.05, 0.005], [0.044, 0.009], [0.038, 0.008], [0.03, 0.012], [0.02, 0.02], [0.012, 0.028]], 2), 28, M.BRASS);
+  // 腕木は、実の重みでしなう枝のように
+  const arm = flow([[lx, 2.3, wall - 0.01], [lx, 2.309, wall + 0.05], [lx, 2.33, wall + 0.12], [lx, 2.326, fz - 0.035], [lx, 2.29, fz - 0.002], [lx, 2.235, fz], [lx, 2.18, fz], [lx, LAMP_Y + r + 0.012, fz]], 56, F);
+  tube(g, arm, (t) => 0.0105 - 0.0062 * t, 14, M.BRASS);
+  for (const q of [0.14, 0.42]) { const c = arm[Math.round(q * 56)], d = arm[Math.round(q * 56) + 1].clone().sub(c).normalize(); turned(g, new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(v(0, 1, 0), d)).setPosition(c), [[0.008, -0.009], [0.0125, -0.005], [0.0138, 0], [0.0125, 0.005], [0.008, 0.009]], 16, M.BRASS); }
   const C = local(F, lx, LAMP_Y, fz);
-  // 吊り軸と萼
-  turned(g, C, [[0.0052, 0.245], [0.0052, 0.2], [0.012, 0.196], [0.0145, 0.189], [0.012, 0.182], [0.006, 0.178], [0.006, 0.152], [0.011, 0.148], [0.02, 0.138], [0.026, 0.125], [0.03, 0.108], [0.034, 0.098], [0.031, 0.092]].reverse() as P2[], 20, M.BRASS);
-  for (let i = 0; i < 6; i++) leafCurl(g, C.clone().multiply(new THREE.Matrix4().makeRotationY((i * Math.PI) / 3)));
-  turned(g, C, [[0, -0.121], [0.004, -0.117], [0.0055, -0.111], [0.003, -0.105], [0.006, -0.101], [0.013, -0.0945], [0.016, -0.088]], 12, M.BRASS);
-  turned(g, C, Array.from({ length: 21 }, (_, i) => { const f = Math.PI - (i / 20) * Math.PI; return [Math.sin(f) * 0.07 * (1 - 0.1 * Math.cos(f)), Math.cos(f) * 0.095] as P2; }), 28, M.LAMP);
+  // 蔕（へた）: 実の肩に張りついた、短い 5 枚
+  turned(g, C, [[0.0265, r - 0.0055], [0.0275, r - 0.001], [0.022, r + 0.005], [0.013, r + 0.009], [0.0075, r + 0.016], [0.0052, r + 0.026], [0.0046, r + 0.04]], 22, M.BRASS);
+  for (let i = 0; i < 5; i++) sepal(g, C.clone().multiply(new THREE.Matrix4().makeRotationY((i * Math.PI * 2) / 5)), r);
+  turned(g, C, [[0, -r - 0.0055], [0.003, -r - 0.0045], [0.0052, -r - 0.0015], [0.0065, -r + 0.002]], 14, M.BRASS); // 花の落ちた跡
+  turned(g, C, Array.from({ length: 27 }, (_, i) => { const f = Math.PI - (i / 26) * Math.PI; return [Math.sin(f) * r, Math.cos(f) * r] as P2; }), 36, M.LAMP);
   g.noShadow = false;
 }
-/** 実を抱く萼の 1 枚（先が反る） */
-function leafCurl(g: Geo, F: THREE.Matrix4) {
-  const mid: P2[] = [[0.026, 0.112], [0.046, 0.098], [0.0625, 0.074], [0.0725, 0.046], [0.079, 0.026], [0.0885, 0.018]], wid = [0.011, 0.018, 0.02, 0.0145, 0.007, 0.0008];
-  const p = (i: number, s: number, o: number) => v(mid[i][0] + o - Math.abs(s) * 0.003, mid[i][1] + o * 0.4, s * wid[i]).applyMatrix4(F);
+/** 蔕の 1 枚（実に沿って下り、先だけ反る） */
+function sepal(g: Geo, F: THREE.Matrix4, r: number) {
+  const K = 6, wid = [0.012, 0.0145, 0.0135, 0.0105, 0.007, 0.0035, 0.0005], mid = wid.map((_, i) => { const t = i / K, a = 0.24 + t * 0.52, q = r + 0.0016 + 0.010 * t ** 4; return [Math.sin(a) * q, Math.cos(a) * q] as P2; });
+  const p = (i: number, s: number, o: number) => v(mid[i][0] + o * 0.6 - Math.abs(s) * 0.0012, mid[i][1] + o - Math.abs(s) * 0.0012, s * wid[i]).applyMatrix4(F);
   const from = g.count, rot = new THREE.Matrix3().setFromMatrix4(F);
-  for (let i = 0; i + 1 < mid.length; i++) for (const s of [-1, 0]) for (const o of [0.0014, 0]) {
+  for (let i = 0; i < K; i++) for (const s of [-1, 0]) for (const o of [0.0014, 0]) {
     const n = v(mid[i][1] - mid[i + 1][1], mid[i + 1][0] - mid[i][0], 0).multiplyScalar(o ? 1 : -1).applyMatrix3(rot).normalize();
     g.quad(p(i, s, o), p(i, s + 1, o), p(i + 1, s + 1, o), p(i + 1, s, o), n, M.BRASS);
   }
@@ -297,6 +300,8 @@ function stair(g: Geo) {
     for (let k = 0; k <= 7; k++) { const a = a0 + ((a1 - a0) * k) / 7; poly.push([Math.cos(a) * rOut, Math.sin(a) * rOut]); }
     poly.push([Math.cos(a1) * rIn, Math.sin(a1) * rIn]);
     loft(g, plan(cx, 0, cz), poly, [[-0.012, y - 0.055], [-0.004, y - 0.052], [-0.004, y - 0.036], [0.001, y - 0.032], [0.003, y - 0.024], [0.003, y - 0.013], [0, y - 0.005], [-0.006, y - 0.001], [-0.012, y]], M.STONE, { capA: true, capB: true, fine: 0.25 });
+    // 踏み面の先の、真鍮の滑り止め
+    for (const w of [0.016, 0.034]) { const r0 = STAIR_POST + 0.05, r1 = rOut - 0.025, rm = (r0 + r1) / 2, a = a0 + w / rm; slab(g, at(cx + Math.cos(a) * rm, y, cz + Math.sin(a) * rm).multiply(new THREE.Matrix4().makeRotationY(-a)), r1 - r0, 0.0045, 0.008, 0.0015, M.BRASS, { skip: '-y' }); }
     // 持ち送り: 芯柱から弧を描いて段を支える
     const am = (a0 + a1) / 2;
     tube(g, [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1].map((t) => pol(am, rIn + (rOut - 0.07 - rIn) * t, y - 0.066 - 0.075 * Math.pow(1 - t, 2.2))), (t) => 0.015 - 0.008 * t, 8, M.BRASS, { flat: 1.35 });

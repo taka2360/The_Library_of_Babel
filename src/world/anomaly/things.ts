@@ -1,4 +1,4 @@
-import { A, CEIL, HALL_HW, SHELF_DEPTH, SHELF_WALLS } from '../layout';
+import { A, BOOK_D, BOOK_H, CEIL, HALL_HW, SHELF_DEPTH, SHELF_WALLS } from '../layout';
 import { hexPoint } from '../geo';
 import { Ctx, Dice, RGB, Slot, coin, few, hsv, int, lerp, lightColor, oneOf, real, turn } from './core';
 import { CellState, addGlow } from './state';
@@ -54,7 +54,7 @@ export const THINGS: Thing[] = [
   } },
   { id: 'tome', name: '立てた本', weight: 2, on: ['floor', 'rail'], foot: 0.13, max: 42, put: (p, a, k, rnd) => {
     // 将棋倒しのように。途中から倒れていることもある
-    const h = 0.27 + (k.same ? 0.02 : rnd() * 0.08), fallen = k.variant > 0.6 && a.i > k.tone * 14, o = { yaw: a.yaw + Math.PI / 2 + (rnd() - 0.5) * k.mess * 0.4, s: [0.045, h, 0.2] as [number, number, number], tint: tint(k, rnd) };
+    const h = BOOK_H - rnd() * 0.004, fallen = k.variant > 0.6 && a.i > k.tone * 14, o = { yaw: a.yaw + Math.PI / 2 + (rnd() - 0.5) * k.mess * 0.4, s: [0.0465, h, BOOK_D] as [number, number, number], tint: tint(k, rnd) };
     if (a.y === 0) p.floor('tome', a.x, a.z, fallen ? { ...o, roll: -1.05 } : o); else p.put('tome', a.x, a.y, a.z, o);
   } },
   { id: 'sheet', name: '紙', weight: 1.8, on: ALL, foot: 0.11, max: 44, put: (p, a, k, rnd) => drop(p, rnd() < 0.3 && a.y === 0 ? 'curl' : 'sheet', a, { yaw: a.yaw + (rnd() - 0.5) * (0.1 + k.mess * 3), s: k.size, tint: rnd(), ...afloat(a, k, rnd) }) },

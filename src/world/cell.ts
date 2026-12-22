@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import {
   A, S, CEIL, H, HALL_HW, D, SHAFT_A, RAIL_H, SHELF_DEPTH, SHELF_INNER_W, SHELF_LEVELS,
-  SHELF_BASE, SHELF_PITCH, BOOKS_PER_SHELF, STAIR_X, STAIR_Z, STAIR_R, STAIR_POST, STAIR_STEPS,
+  SHELF_BASE, SHELF_PITCH, BOOKS_PER_SHELF, BOOK_H, BOOK_D, LAMP_R, STAIR_X, STAIR_Z, STAIR_R, STAIR_POST, STAIR_STEPS,
   STAIR_ENTRY, BED_DOOR, SIDE_ROOM, PASS_DOOR, PASS, MIRROR, SIGN, SHELF_WALLS, ALL_SIDES, LAMP_WALLS,
   LAMP_LOCAL_X, LAMP_INSET, LAMP_Y, mulberry32,
 } from './layout';
 import { Geo, M, PART_OF, variant, wallFrame, local, at, hexPoint, hexPoly, beam, sphereInto } from './geo';
-import { facing, hoop, loft, pebble, plan, slab, turned, wallZ, type P2 } from './form';
+import { facing, loft, pebble, plan, slab, turned, wallZ, type P2 } from './form';
 
 // 1 セル = 室 (q,r,z) ＋ +X 側のホール ＋ そのホールから +Z へ延びる横通路。
 // セルを (r·P, z·H, q·D) に敷き詰めると図書館全体になる。
@@ -27,6 +27,13 @@ export interface BookRec {
 export const BOOKS: BookRec[] = [];
 
 // ───────────────────────── 閲覧室 ─────────────────────────
+
+/** 天井の格間の枠（肋のあいだの台形）。inset だけ内側に縮める */
+export function coffer(phi: number, inset: number): P2[] {
+  const near = 1.49 + inset, far = 3.08 - inset, half = (hx: number) => hx * Math.tan(Math.PI / 6) - (0.16 + inset) / Math.cos(Math.PI / 6);
+  const c = Math.cos(phi), s = Math.sin(phi), p = (hx: number, t: number): P2 => [c * hx - s * t, s * hx + c * t];
+  return [p(near, -half(near)), p(near, half(near)), p(far, half(far)), p(far, -half(far))];
+}
 
 function roomShell(g: Geo, lod: 0 | 1) {
   const steps = lod === 0 ? 48 : 12, rings = lod === 0 ? 7 : 1;
@@ -52,19 +59,17 @@ function roomShell(g: Geo, lod: 0 | 1) {
     g.quad(v(a[0], -0.0, a[1]), v(b[0], -0.0, b[1]), v(b[0], 0.1, b[1]), v(a[0], 0.1, a[1]), v(-mx / l, 0, -mz / l), M.STONE);
   }
   railing(g, lod);
-  // 至近用の形（cellFine.ts）と輪郭を合わせる: 天井の肋と、天井際の蛇腹
+  // 至近用の形（cellFine.ts）と輪郭を合わせる: 天井の肋と格間、天井際の蛇腹
+  if (lod === 0) for (const phi of ALL_SIDES) loft(g, plan(), coffer(phi, 0), [[-0.036, CEIL], [-0.024, CEIL - 0.018], [0.005, CEIL - 0.036], [0.023, CEIL - 0.030], [0.038, CEIL]], M.CEILING);
   for (let i = 0; i < 6; i++) {
     const a = Math.PI / 6 + (i * Math.PI) / 3, r0 = SHAFT_A / Math.cos(Math.PI / 6) + 0.05, r1 = A / Math.cos(Math.PI / 6) - 0.05, r = (r0 + r1) / 2;
     g.box(at(Math.cos(a) * r, CEIL - 0.025, Math.sin(a) * r).multiply(new THREE.Matrix4().makeRotationY(-a)), r1 - r0, 0.05, 0.15, M.CEILING, { skip: '+y', fine: lod === 0 ? 0.5 : 0 });
   }
 }
 
+/** 手すりの 1 辺を割る数 */
+export const RAIL_BARS = 10;
 function railing(g: Geo, lod: 0 | 1 | 2) {
-  g.noShadow = true;
-  rails(g, lod);
-  g.noShadow = false;
-}
-function rails(g: Geo, lod: 0 | 1 | 2) {
   const rA = SHAFT_A + 0.05;
   const poly = hexPoly(rA);
   for (let i = 0; i < 6; i++) {
@@ -78,11 +83,8 @@ function rails(g: Geo, lod: 0 | 1 | 2) {
     beam(g, v(ax + ex, RAIL_H, az + ez), v(bx - ex, RAIL_H, bz - ez), 0.06, 0.035, M.BRASS);
     if (lod === 0) {
       beam(g, v(ax + ex, 0.185, az + ez), v(bx - ex, 0.185, bz - ez), 0.021, 0.016, M.BRASS);
-      beam(g, v(ax + ex, 0.845, az + ez), v(bx - ex, 0.845, bz - ez), 0.016, 0.012, M.BRASS);
-      const yaw = Math.atan2(-(bz - az), bx - ax);
-      for (let k = 0; k < 8; k++) { const s = (k + 0.5) / 8; hoop(g, at(ax + (bx - ax) * s, 0.9085, az + (bz - az) * s).multiply(new THREE.Matrix4().makeRotationY(yaw)), 0.049, 0.0055, 10, 3, M.BRASS); }
-      for (let k = 1; k < 8; k++) {
-        const s = k / 8;
+      for (let k = 1; k < RAIL_BARS; k++) {
+        const s = k / RAIL_BARS;
         const x = ax + (bx - ax) * s, z = az + (bz - az) * s;
         g.cylinder(x, z, 0.1, RAIL_H, 0.0095, 6, M.BRASS, false);
       }
@@ -164,7 +166,7 @@ export function bookLayout(wi: number, F: THREE.Matrix4, seed: number): { rec: B
     const base = SHELF_BASE + k * SHELF_PITCH;
     // 厚みを決め、合計が棚幅に収まるよう正規化
     const th: number[] = [];
-    for (let i = 0; i < BOOKS_PER_SHELF; i++) th.push(0.035 + rnd() * 0.02);
+    for (let i = 0; i < BOOKS_PER_SHELF; i++) th.push(0.045 + rnd() * 0.003);
     const sum = th.reduce((a, b) => a + b, 0);
     const target = SHELF_INNER_W - 0.02 - rnd() * 0.05;
     const sc = Math.min(1, target / sum);
@@ -172,9 +174,9 @@ export function bookLayout(wi: number, F: THREE.Matrix4, seed: number): { rec: B
     const lean = rnd() < 0.35; // 端の 1 冊が傾く
     for (let i = 0; i < BOOKS_PER_SHELF; i++) {
       const w = th[i] * sc;
-      const hgt = 0.27 + rnd() * 0.13;
-      const dep = 0.2 + rnd() * 0.08;
-      const rec = rnd() * 0.025;
+      const hgt = BOOK_H - rnd() * 0.004;
+      const dep = BOOK_D - rnd() * 0.005;
+      const rec = rnd() * 0.012;
       const idx = wi * 160 + k * 32 + i;
       const wear = rnd();
       let mtx: THREE.Matrix4;
@@ -217,12 +219,12 @@ function lampShape(g: Geo, phi: number, lod: 0 | 1) {
     beam(g, v(lx, 2.3, 0.17).applyMatrix4(F), v(lx, 2.3, fz).applyMatrix4(F), 0.018, 0.018, M.BRASS);
     beam(g, v(lx, 2.3, fz).applyMatrix4(F), v(lx, LAMP_Y + 0.1, fz).applyMatrix4(F), 0.012, 0.012, M.BRASS);
     // 萼（がく）
-    const c = v(lx, LAMP_Y + 0.105, fz).applyMatrix4(F);
+    const c = v(lx, LAMP_Y + 0.088, fz).applyMatrix4(F);
     sphereInto(g, c.x, c.y, c.z, 0.035, 0.018, 0.035, M.BRASS, 8, 4);
   }
   const c = v(lx, LAMP_Y, fz).applyMatrix4(F);
-  // ランプ（果実）: やや縦長で、下が少しふくらむ
-  sphereInto(g, c.x, c.y, c.z, 0.07, 0.095, 0.07, M.LAMP, lod === 0 ? 16 : 8, lod === 0 ? 12 : 6);
+  // ランプ（果実）: 球
+  sphereInto(g, c.x, c.y, c.z, LAMP_R, LAMP_R, LAMP_R, M.LAMP, lod === 0 ? 16 : 8, lod === 0 ? 12 : 6);
 }
 
 function openingSide(g: Geo, phi: number, lod: 0 | 1) {

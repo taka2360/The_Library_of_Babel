@@ -86,7 +86,7 @@ void wWall(vec3 p, vec2 q, vec2 n, vec3 rd, float t, float lit) {
     }
     // 棚に並ぶ本は、背の高さの違いだけを淡く
     float b = floor((u + SHIW) / BOOKW), hb = h31(vec3(b, lv + k * 5.0, q.x * 0.0 + n.x * 3.0 + n.y * 7.0));
-    float bk = step(fr * SHPITCH, 0.27 + 0.13 * hb) * step(au, SHIW) * in_;
+    float bk = step(fr * SHPITCH, 0.335) * step(au, SHIW) * in_;
     float bf = smoothstep(1.2, 3.0, BOOKW * ppU);
     film = 0.05 + 0.32 * mix(0.55, bk * (0.25 + 1.1 * fract(hb * 9.7)), bf) * in_;
     if (bf > 0.0) i = max(i, ln(fract((u + SHIW) / BOOKW + 0.5) - 0.5, ppU * BOOKW) * bk * 0.22 * bf);

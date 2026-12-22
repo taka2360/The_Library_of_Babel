@@ -66,6 +66,7 @@ export class LibraryStreamer {
   private base = { q: 0, r: 0, z: 0 };
   private key = '';
   private frustum = new THREE.Frustum();
+  private below = new THREE.Frustum();
   private projView = new THREE.Matrix4();
   private box = new THREE.Box3();
   private off = new THREE.Vector3();
@@ -141,17 +142,18 @@ export class LibraryStreamer {
   }
 
   /** 視錐台に入るセルだけをインスタンスとして並べる（見えないセルの頂点処理を省く） */
-  cull(camera: THREE.Camera, time: number) {
+  cull(camera: THREE.Camera, time: number, mirror: THREE.Camera | null) {
     camera.updateMatrixWorld();
     this.projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.projView);
+    if (mirror) this.below.setFromProjectionMatrix(this.projView.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse));
     const { q, r, z } = this.base;
     this.seen.set(this.key, time);
     let changed = false, altered = false;
     this.slots.forEach((s, i) => {
       this.off.set(s.dr * P, s.dz * H, s.dq * D);
       this.box.copy(CELL_BOX).translate(this.off);
-      const v = this.frustum.intersectsBox(this.box) ? 1 : 0;
+      const v = this.frustum.intersectsBox(this.box) || (mirror && s.dz >= 0 && this.below.intersectsBox(this.box)) ? 1 : 0; // 床に映る室も描く
       if (s.dz === 0 && this.seen.size > 1) {
         // 通った室がしばらくぶりに視界へ戻ってくる瞬間に、ときどき小物が変わっている
         const k = `${q + s.dq},${r + s.dr},${z}`, last = this.seen.get(k);

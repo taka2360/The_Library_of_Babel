@@ -1,4 +1,4 @@
-import { A, D, P, hash01 } from '../layout';
+import { A, BOOK_D, BOOK_H, D, P, hash01 } from '../layout';
 import { hexPoint } from '../geo';
 import { AIR_KEYS, Air, REGIONS, airAt, calm, regionAt } from './air';
 import { SHELVES, SPINES } from './books';
@@ -159,9 +159,9 @@ function shaftAt(q: number, r: number, z: number): { def: Def<CellState>; d: Dic
 function firstRooms(s: CellState) {
   const pick = Math.floor(((s.seed * 7.31 + 0.17) % 1) * 12) + 1;
   if (pick === 1) s.props.push((p) => { const [x, z] = hexPoint(2.75, (120 * Math.PI) / 180 + 0.11); p.floor('open', x, z, { yaw: 0.4, tint: 0.21, force: true }); });
-  else if (pick === 2) s.props.push((p) => { const [x, z, yaw] = railPoint(0.4); p.put('book', x, RAIL_TOP, z, { yaw: yaw + Math.PI / 2 + 0.15, tint: 0.62, s: [0.19, 0.04, 0.27] }); });
-  else if (pick === 3) s.props.push((p) => { const phi = (300 * Math.PI) / 180, l = A - 0.42, x = Math.cos(phi) * l - Math.sin(phi) * 1.5, z = Math.sin(phi) * l + Math.cos(phi) * 1.5; let y = 0; [[0.21, 0.05, 0.3], [0.2, 0.04, 0.28], [0.18, 0.045, 0.25]].forEach((b, i) => { p.put('book', x, y, z, { yaw: 0.25 * (i - 1) + 0.6, s: b as [number, number, number], tint: 0.1 + i * 0.27 }); y += b[1]; }); });
-  else if (pick === 4) s.props.push((p) => p.put('book', 6.95, 0, 1.05, { yaw: 0.9, tint: 0.83, s: [0.19, 0.044, 0.26] }));
+  else if (pick === 2) s.props.push((p) => { const [x, z, yaw] = railPoint(0.4); p.put('book', x, RAIL_TOP, z, { yaw: yaw + Math.PI / 2 + 0.15, tint: 0.8, s: [BOOK_D, 0.046, BOOK_H] }); });
+  else if (pick === 3) s.props.push((p) => { const phi = (300 * Math.PI) / 180, l = A - 0.42, x = Math.cos(phi) * l - Math.sin(phi) * 1.5, z = Math.sin(phi) * l + Math.cos(phi) * 1.5; let y = 0; [[BOOK_D, 0.047, BOOK_H], [BOOK_D, 0.046, BOOK_H], [BOOK_D, 0.045, BOOK_H]].forEach((b, i) => { p.put('book', x, y, z, { yaw: 0.25 * (i - 1) + 0.6, s: b as [number, number, number], tint: 0.1 + i * 0.27 }); y += b[1]; }); });
+  else if (pick === 4) s.props.push((p) => p.put('book', 6.95, 0, 1.05, { yaw: 0.9, tint: 0.83, s: [BOOK_D, 0.046, BOOK_H] }));
   else if (pick === 5) s.props.push((p) => { const a = LAYOUTS.find((l) => l.id === 'steps')!.make({ n: 1, a: 3.1 / 16, b: 0, c: 0.65, foot: 0.2, rnd: () => 0.5 })[0]; p.put('open', a.x, a.y, a.z, { yaw: a.yaw, tint: 0.44 }); });
 }
 

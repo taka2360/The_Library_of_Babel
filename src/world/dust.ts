@@ -46,20 +46,26 @@ export function createDust(count = BASE * MOST) {
                       mod(p.y, ${H.toFixed(4)}),
                       mod(p.z + ${(D / 2).toFixed(4)}, ${D.toFixed(4)}) - ${(D / 2).toFixed(4)});
         float d0 = distance(l, uLamp[0]), d1 = distance(l, uLamp[1]);
-        float b = 0.35 / (d0 * d0 + 0.35) + 0.35 / (d1 * d1 + 0.35);
+        // 逆光の埃ほどよく光る（灯りへ向かって見るとき）
+        vec3 eye = normalize(p - uCam);
+        float b = 0.22 / (d0 * d0 + 0.10) * (0.35 + 1.3 * pow(max(dot(eye, normalize(uLamp[0] - l)), 0.0), 6.0))
+                + 0.22 / (d1 * d1 + 0.10) * (0.35 + 1.3 * pow(max(dot(eye, normalize(uLamp[1] - l)), 0.0), 6.0));
         float twinkle = 0.6 + 0.4 * sin(uTime * (0.6 + aSeed) + aSeed * 90.0);
         vec4 mv = viewMatrix * vec4(p, 1.0);
         float fade = smoothstep(uBox * 0.5, uBox * 0.3, length(p - uCam));
-        vB = b * twinkle * fade;
+        vB = b * twinkle * fade * smoothstep(0.25, 0.7, -mv.z);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = (0.6 + aSeed * 1.4) * uScale * 7.0 / -mv.z;
+        // 目のすぐ前の粒は、焦点が外れて大きく淡い
+        float px = (0.35 + 1.1 * aSeed * aSeed * aSeed) * uScale * 4.0 / -mv.z, blur = uScale * 5.0 * max(1.0 / max(-mv.z, 0.2) - 0.8, 0.0);
+        gl_PointSize = max(sqrt(px * px + blur * blur), 1.5);
+        vB *= min(px * px / (gl_PointSize * gl_PointSize), 1.0);
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uColor; uniform float uLevel; varying float vB;
       void main() {
         vec2 c = gl_PointCoord - 0.5;
         float a = smoothstep(0.5, 0.0, length(c));
-        gl_FragColor = vec4(uColor * a * vB * 1.6 * uLevel, 1.0);
+        gl_FragColor = vec4(uColor * a * vB * 2.2 * uLevel, 1.0);
       }`,
   });
   const pts = new THREE.Points(g, mat);

@@ -59,7 +59,7 @@ export class Geo {
   curVar = 0;
   /** aBook の既定値。MATTE・GLOSS・FLAME では色 */
   curBook: [number, number, number] = [0, 0, 0];
-  /** ランプの影を落とさない部品か（ランプ自身の金具と、影をシェーダーで計算する手すり） */
+  /** ランプの影を落とさない部品か（ランプ自身の金具） */
   noShadow = false;
   private quiet: number[] = [];
   private boards = 0;
@@ -259,7 +259,7 @@ export class Geo {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', pick(0, 3)); g.setAttribute('normal', pick(3, 3)); g.setAttribute('uv', pick(6, 2));
     g.setAttribute('aMat', pick(8, 1)); g.setAttribute('aBook', pick(9, 3)); g.setAttribute('aVar', pick(12, 1));
-    // 焼き付けた光: 隅の暗さと、室の 2 つのランプがそれぞれ見えている割合（bake.ts）
+    // 焼き付け: 隅の暗さと、いちばん開けている向き（bake.ts）
     g.setAttribute('aAO', new THREE.BufferAttribute(new Uint8Array(keep.length * 4).fill(255), 4, true));
     g.setIndex(new THREE.BufferAttribute(index, 1));
     g.userData.quiet = Uint8Array.from(keep, (i) => this.quiet[i]);

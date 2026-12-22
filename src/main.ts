@@ -4,6 +4,10 @@ import { buildCell, buildShaftCell, buildExtras } from './world/cell';
 import { createLibraryMaterials, createDepthPrepassMaterial, createNoiseTexture, FOG } from './render/libraryMaterial';
 import { buildFineCell } from './world/cellFine';
 import { bakeLight } from './render/bake';
+import { bakeGI } from './render/gi';
+import { LampShadows } from './render/shadow';
+import { FloorMirror } from './render/mirror';
+import { PropShadows } from './render/propShadow';
 import { paintMaterials } from './render/textures';
 import { LibraryStreamer, SLOTS } from './world/streaming';
 import { LampField } from './world/lamps';
@@ -39,20 +43,20 @@ const canvas = document.getElementById('gl') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true });
 renderer.toneMapping = THREE.NoToneMapping;
 const scene = new THREE.Scene();
-const voidColor = new THREE.Color(0, 0, 0); // 描いていない遠くの室の代わりの色。毎フレーム霧に合わせる
-scene.background = voidColor;
+scene.background = new THREE.Color(0, 0, 0); // 描いていない遠くは、霧が埋める
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 220);
 const noise = createNoiseTexture();
-const post = new Post(renderer, scene, camera, noise);
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); post.resize(); });
 
 const lamps = new LampField(SLOTS);
 /** スマホやタブレットでは、画質「低」から始める */
 const startQuality = matchMedia('(pointer: coarse)').matches ? 'low' : initialQuality(gpuName(renderer));
-const maps = paintMaterials(renderer, startQuality === 'low' ? 512 : 1024);
+const maps = paintMaterials(renderer, startQuality === 'low' ? 512 : startQuality === 'medium' ? 1024 : 2048);
 const signposts = new Signposts();
-const materials = createLibraryMaterials(lamps, createPropTable(), noise, maps, signposts);
-const material = materials[0]; // uniform は 3 つの材質で共有
+const shadows = new LampShadows(), mirror = new FloorMirror(), propShadows = new PropShadows();
+const materials = createLibraryMaterials(lamps, createPropTable(), noise, maps, signposts, shadows, mirror, propShadows);
+const material = materials[0]; // uniform はどの材質でも共有
+const post = new Post(renderer, scene, camera, noise, material.uniforms, mirror, propShadows);
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); post.resize(); });
 const eye = new Eye();
 const drifts = new DriftField();
 const player = new Player(canvas);
@@ -122,7 +126,7 @@ function setPlace(p: Place) {
   player.vel.set(0, 0);
   player.leap.reset();
   player.auto.stop();
-  eye.reset();
+  eye.reset(); post.taa.reset();
 }
 const fmtPlace = (p: Place) => placeLine(p.q, p.r, p.z);
 const fromUrl = readUrl();
@@ -190,11 +194,14 @@ async function init() {
     new THREE.Vector3(0, H, 0), new THREE.Vector3(0, -H, 0),
   ];
   const say = (from: number, to: number) => (f: number) => title.loading('光を焼き付けています', (from + (to - from) * f) / 100);
-  await bakeLight(fine, nb, { rays: 20, maxDist: 0.65, label: 'fine', shadows: true }, say(4, 70));
-  await bakeLight(full, nb, { rays: 14, maxDist: 0.65, label: 'full', shadows: true }, say(70, 90));
-  await bakeLight(low, nb, { rays: 10, maxDist: 0.65, label: 'low', shadows: false }, say(90, 94));
+  await bakeLight(fine, nb, { rays: 16, maxDist: 0.65, label: 'fine' }, say(4, 50));
+  await bakeLight(full, nb, { rays: 14, maxDist: 0.65, label: 'full' }, say(50, 58));
+  await bakeLight(low, nb, { rays: 10, maxDist: 0.65, label: 'low' }, say(58, 60));
+  const tAO = performance.now() - t0 - tBuild;
+  material.uniforms.uGI.value = await bakeGI(full, say(60, 94));
+  shadows.render(renderer, startQuality === 'low' ? full : fine, full, startQuality === 'low' ? 512 : 1536);
   const tBake = performance.now() - t0 - tBuild;
-  console.info(`[babel] gpu="${gpu}" quality=${post.quality} verts fine=${fine.attributes.position.count} full=${full.attributes.position.count} low=${low.attributes.position.count} shaft=${shaft.attributes.position.count} build=${tBuild.toFixed(0)}ms bake=${tBake.toFixed(0)}ms`);
+  console.info(`[babel] gpu="${gpu}" quality=${post.quality} verts fine=${fine.attributes.position.count} full=${full.attributes.position.count} low=${low.attributes.position.count} shaft=${shaft.attributes.position.count} build=${tBuild.toFixed(0)}ms bake=${tBake.toFixed(0)}ms (ao ${tAO.toFixed(0)}ms)`);
   streamer = new LibraryStreamer([full, low, shaft, buildExtras(), fine], materials, createDepthPrepassMaterial(material.uniforms), lamps);
   streamer.onObstacles = setObstacles;
   // シェーダーは、描き始める前にまとめて用意する（はじめて異変の室が見えた瞬間に止まらないように）
@@ -550,6 +557,7 @@ function frame() {
     if (player.q !== cell.q || player.r !== cell.r || player.z !== cell.z) {
       // 歩いて隣へ移ったときだけ数える（URL や「はじめの六角形へ戻る」での移動と、落ちて通り過ぎた室は数えない）
       if (!player.leap.away && Math.abs(player.q - cell.q) + Math.abs(player.r - cell.r) + Math.abs(player.z - cell.z) === 1) { walked.rooms++; strolled++; }
+      if (!Number.isNaN(cell.q)) post.taa.shift((player.r - cell.r) * P, (player.z - cell.z) * H, (player.q - cell.q) * D);
       cell = { q: player.q, r: player.r, z: player.z };
       drifts.rebase(cell.q, cell.r, cell.z);
       (dust.material as THREE.ShaderMaterial).uniforms.uFloor.value = cell.z % 3; // 埃の箱（9 m）は 3 階ぶん
@@ -560,7 +568,9 @@ function frame() {
     player.applyCamera(camera);
     sway(dt, t);
     lamps.update(t, dt, walking ? dt : 0, { x: player.pos.x, z: player.pos.z, yaw: player.yaw, step: Math.exp(-(t - lastStep) * 3.2), still: player.still });
-    streamer.cull(camera, t);
+    mirror.aim(camera, Math.floor(camera.position.y / H) * H);
+    streamer.cull(camera, t, mirror.on ? mirror.eye : null);
+    propShadows.update(renderer, streamer.props.group, streamer.props.near, streamer.props.fresh); streamer.props.fresh = false;
     // 区域の空気: 霧・散乱・色を、歩くにつれてなめらかに寄せる
     air = airHere(player.q, player.r, player.z, player.pos.x, player.pos.z);
     audio.update(ear(), walking ? dt : 0, { lamps, air, moving: player.still === 0, still: walking ? player.still : 0 });
@@ -572,6 +582,7 @@ function frame() {
     // 霧の明るさは、その場の灯りにも引かれる
     fogLight += (0.3 + 0.7 * Math.min(here, 1.4) - fogLight) * (1 - Math.exp(-dt * 1.5));
     mu.uFogColor.value.setRGB(FOG.color[0] * air.fr * fogLight, FOG.color[1] * air.fg * fogLight, FOG.color[2] * air.fb * fogLight);
+    mu.uTint.value.set(air.fr, air.fg, air.fb).multiplyScalar(1 / Math.max(1, (air.fr + air.fg + air.fb) / 3)); mu.uHalo.value = 0.62 * air.glow;
     tint.lerp(lamps.tint(tintNow), 1 - Math.exp(-dt * 1.2));
     mu.uScatterCount.value = streamer.scatterLamps(camera.position, mu.uScatterPos.value, mu.uScatterCol.value);
     mu.uTime.value = t;
@@ -581,7 +592,6 @@ function frame() {
     mu.uExposure.value = eye.update(dt, lamps, player.pos.x, player.pos.z, player.onStair);
     drifts.update(t, dt, lamps, eye.value, mu.uFogDensity.value);
     post.air.set(camera, gatherAir(), { time: t, exposure: eye.value, sat: air.sat });
-    voidColor.copy(tint).multiplyScalar(mu.uScatter.value * 3.5 * here).add(mu.uFogColor.value).multiplyScalar(eye.value);
     const du = (dust.material as THREE.ShaderMaterial).uniforms;
     du.uTime.value = t; du.uCam.value.copy(camera.position); du.uScale.value = renderer.getPixelRatio() * innerHeight / 900;
     du.uLevel.value = here * eye.value; du.uColor.value.copy(tint);

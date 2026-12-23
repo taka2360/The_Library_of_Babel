@@ -1,7 +1,6 @@
 import type { Chapters } from '../chapters';
 import type { Map3D } from '../Map3D';
 import type { MapPlayer, MapTarget } from '../MapView';
-import type { Rot4 } from '../rot4';
 import type { Zoom } from '../zoom';
 import { clamp } from '../../util/math';
 
@@ -11,7 +10,7 @@ export const easeOut = (t: number) => 1 - Math.pow(1 - clamp(t), 3);
 
 export class HudView {
   constructor(
-    readonly c: CanvasRenderingContext2D, readonly zoom: Zoom, readonly chapters: Chapters, readonly m3: Map3D, readonly rot4: Rot4,
+    readonly c: CanvasRenderingContext2D, readonly zoom: Zoom, readonly chapters: Chapters, readonly m3: Map3D,
     readonly player: MapPlayer, readonly target: MapTarget | null,
     /** マップの時計と、開いてからの秒数 */
     readonly time: number, readonly openAge: number,

@@ -38,7 +38,7 @@ export class Chapters {
       if (hit) this.toast = { m: hit, t: time };
     }
     for (const m of MILESTONES) if (logW >= m.at) this.passed.add(m);
-    const atMax = zoom.U >= zoom.Umax - 2e-4;
+    const atMax = zoom.left < 0.15;
     if (atMax && this.maxT < 0) this.maxT = time;
     if (!atMax) this.maxT = -1;
   }

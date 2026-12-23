@@ -1,8 +1,7 @@
 import { translate, tx, type TextKey } from '../i18n';
 import { Chapters } from './chapters';
 import { drawChapter, drawChapterBand, drawFinale, drawToast } from './hud/chapter';
-import { drawDial } from './hud/dial';
-import { Preparing, Streaks, drawFrame, drawVeil } from './hud/frame';
+import { drawFrame, drawVeil } from './hud/frame';
 import { drawInfo } from './hud/info';
 import { drawLabels } from './hud/labels';
 import { drawLadder } from './hud/ladder';
@@ -24,7 +23,7 @@ import { Zoom } from './zoom';
 
 export interface MapPlayer { x: number; z: number; y: number; q: number; r: number; floor: number; yaw: number }
 
-/** 検索で見つけた本。座標は巨大なので、現在地からの差を「符号 と log10(m)」で持つ */
+/** 遠い場所への隔たり（現在地から見つけた本まで、など）。巨大なので「符号 と log10(m)」で持つ */
 export interface MapTarget { sx: number; lx: number; sz: number; lz: number; sy?: number; ly?: number; ld: number; /** 上下に隔たる階数の log10 */ lf?: number }
 
 const ICONS = {
@@ -37,6 +36,8 @@ const ICONS = {
 
 export class MapView {
   target: MapTarget | null = null;
+  /** 図書館の中心（はじめの六角形）から現在地まで。中心の室にいれば null */
+  origin: MapTarget | null = null;
   player: MapPlayer = { x: 0, z: 0, y: 0, q: 0, r: 0, floor: 0, yaw: 0 };
   isOpen = false;
   onClose?: () => void;
@@ -48,18 +49,16 @@ export class MapView {
   private gl: HTMLCanvasElement;
   private cv: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
-  private hintEl: HTMLElement;
   private btns: Record<string, HTMLButtonElement> = {};
   private input: MapInput;
   private chapters = new Chapters();
-  private streaks = new Streaks();
-  private preparing = new Preparing();
   private sized = false;    // m3 に画面の大きさを伝えたか
   private placed = false;   // はじめの縮尺を決めたか
-  private hint4 = false;    // 四次元の操作の案内を出しているか
   private dpr = 1;
   private time = 0;
   private openT = 0;
+
+  private hint = document.createElement('div');
 
   constructor() {
     this.el = document.createElement('div');
@@ -69,9 +68,8 @@ export class MapView {
     this.cv.className = 'hud';
     this.el.append(this.gl, this.cv);
     this.buildButtons();
-    this.hintEl = document.createElement('div');
-    this.hintEl.className = 'hint'; this.hintEl.setAttribute('data-i18n', 'map.hint');
-    this.el.appendChild(this.hintEl);
+    this.hint.className = 'hint'; this.hint.setAttribute('data-i18n', 'map.hint');
+    this.el.appendChild(this.hint);
     translate(this.el);
     document.body.appendChild(this.el);
     this.ctx = this.cv.getContext('2d')!;
@@ -123,7 +121,7 @@ export class MapView {
     if (k === 'retreat') z.setRetreat(!z.retreat);
     else if (k === 'max') { z.setRetreat(false); z.goalU = z.Umax; }
     else if (k === 'home') { z.setRetreat(false); z.goalU = null; z.targetU = z.homeU; this.input.center(); this.input.face(); }
-    else if (k === 'view') { this.input.face(); this.input.still(); }
+    else if (k === 'view') { this.input.face(); this.input.still(); this.m3?.binding.upright(); }
     else this.close();
   }
 
@@ -135,7 +133,7 @@ export class MapView {
     this.zoom.goTo(this.target.ld - Math.log10(Math.min(this.zoom.W, this.zoom.H) * 0.3));
   }
 
-  /** 地図の描画器を用意し、大きなシェーダーを裏で組み立てはじめる */
+  /** 地図の描画器を用意し、シェーダーを裏で組み立てはじめる */
   private warm() {
     if (!this.m3) this.m3 = new Map3D(this.gl);
     this.m3.warm();
@@ -164,17 +162,18 @@ export class MapView {
     this.resize();
     const z = this.zoom, view = this.input, p = this.player, t = this.target, m3 = this.m3!;
     z.update(dt);
-    view.update(dt, this.time);
+    view.update(dt);
     this.chapters.update(z, this.time);
     view.clampPitch();
     m3.render({
       Z: z.Z, Zr: z.Z + z.off, yaw: view.yaw, pitch: view.tilt,
       T: { x: p.x + view.panX, y: p.y, z: p.z + view.panZ },
-      player: p,
-      target: t && { sx: t.sx, lx: t.lx, sz: t.sz, lz: t.lz, sy: t.sy ?? 0, ly: t.ly ?? -Infinity },
-      W: z.W, H: z.H, dpr: this.dpr, time: this.time, dt, openAge: this.time - this.openT, rots: view.rots,
+      player: p, target: t, origin: this.origin, left: z.left, shown: z.shown, warp: z.warp,
+      W: z.W, H: z.H, dpr: this.dpr, time: this.time, dt, openAge: this.time - this.openT,
     });
-    this.drawHud(m3, dt);
+    const hint = view.fourth ? 'map.hintFourth' : 'map.hint';
+    if (this.hint.getAttribute('data-i18n') !== hint) { this.hint.setAttribute('data-i18n', hint); translate(this.hint); }
+    this.drawHud(m3);
   }
 
   private resize() {
@@ -194,16 +193,14 @@ export class MapView {
   }
 
   /** 注記。下に敷くものから順に */
-  private drawHud(m3: Map3D, dt: number) {
-    const c = this.ctx, v = new HudView(c, this.zoom, this.chapters, m3, this.input.rot4, this.player, this.target, this.time, this.time - this.openT);
+  private drawHud(m3: Map3D) {
+    const c = this.ctx, v = new HudView(c, this.zoom, this.chapters, m3, this.player, this.target, this.time, this.time - this.openT);
     c.clearRect(0, 0, v.W, v.H);
     c.lineCap = 'round'; c.lineJoin = 'round';
-    this.streaks.draw(v, dt);
     drawVeil(v);
     drawFrame(v);
     drawChapterBand(v);
     drawLabels(v, m3.labels);
-    this.preparing.draw(v, dt);
     drawScaleBar(v);
     drawLadder(v);
     drawReadout(v);
@@ -212,11 +209,5 @@ export class MapView {
     drawToast(v);
     drawChapter(v);
     drawFinale(v);
-    drawDial(v);
-    if (this.input.in4d !== this.hint4) {
-      this.hint4 = this.input.in4d;
-      this.hintEl.setAttribute('data-i18n', this.hint4 ? 'map.hint4' : 'map.hint');
-      translate(this.hintEl);
-    }
   }
 }

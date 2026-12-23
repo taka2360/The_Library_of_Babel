@@ -1,35 +1,38 @@
 import * as THREE from 'three';
-import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, TiltShiftEffect, KernelSize } from 'postprocessing';
-import { A, P, D, H } from '../world/layout';
+import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode } from 'postprocessing';
+import { P, D, H } from '../world/layout';
 import { t } from '../i18n';
 import { LOG_LIB_X, LOG_LIB_Y, LOG_LIB_Z, LOG_SIDE, UNIVERSE_LOG, sci, supNum } from './scale';
-import { HiveLayer } from './layers/hive';
+import { CoreLayer, CUT } from './layers/core';
 import { LightsLayer } from './layers/lights';
 import { GridLayer } from './layers/grid';
 import { CosmosLayer } from './layers/cosmos';
-import { WeaveLayer, Whole, WHOLES, SHRINK, S0, CHI, mat4d } from './layers/weave';
-import { wholeAt, wholeness, nearestWhole } from './nest';
-import type { Quat, Rot4 } from './rot4';
+import { SLOPE, SurgeLayer } from './layers/surge';
+import { Binding } from './layers/bind';
+import { WholeLayer } from './layers/whole';
 import { Markers } from './layers/markers';
 import { warpJs } from './layers/warp';
+import type { MapTarget } from './MapView';
 import { GradeEffect } from './grade';
-import { lerp, mod, smooth } from '../util/math';
+import { lerp, smooth } from '../util/math';
 
 // 立体マップの描画。層（layers/）を縮尺に応じて重ね、つなぐ。
 // 図書館の大きさは 10^611,366 m に達するので、座標は「カメラまでの距離 = 1」の単位（view unit）に毎フレーム換算し、
 // CPU 側の倍精度で現在地との差をとってから GPU に渡す。
 //
-//  Ⅰ 閲覧室 / Ⅱ 回廊   … hive（レイマーチングの断面模型）
+//  Ⅰ 閲覧室 / Ⅱ 回廊   … core（切り出した塔の線画）
 //  Ⅱ〜Ⅴ              … lights（光の格子）と grid（区画の格子）
 //  Ⅲ・Ⅳ               … cosmos（知っている宇宙のホログラム）
 //  Ⅵ 数の深淵          … grid と lights が warp() で球の中へ曲がっていく
-//  Ⅶ 全体              … weave（三次元球面を埋める光の糸。全体が一粒に縮み、もっと大きな全体が現れる）
+//  Ⅶ 全体              … surge（それまでのすべてが一粒に縮み、果てのない竪穴の底へ落ちていく）と whole（図書館の全体。端と端を綴じ合わせた、入れ子の環）
+//
+// 現在地はいつも本当の場所にある。見つけた本は、画面に入らないほど遠ければ、本当の向きへ伸びる線で示し、
+// 第Ⅵ層では球の縁に、全体が見えたら、その中の本当の位置に現れる。
 
 const FOV = 38;
 const TAN = Math.tan((FOV / 2) * Math.PI / 180);
 const LOG_P = Math.log10(P);
 const BALL_R = 0.265;
-const PATCH = P + A + 0.2;                       // 実体を見せる六角形の、中心から辺まで（m）。両隣の室がちょうど入る
 
 export interface FrameState {
   Z: number;          // log10(1px あたりの m)（真の値）
@@ -37,20 +40,23 @@ export interface FrameState {
   yaw: number; pitch: number;
   T: { x: number; y: number; z: number };   // 注視点（m）
   player: { x: number; y: number; z: number; yaw: number; r: number; q: number; floor: number };
-  target: { sx: number; lx: number; sy: number; ly: number; sz: number; lz: number } | null;
+  target: MapTarget | null;
   W: number; H: number; dpr: number; time: number; dt: number;
   openAge: number;    // マップを開いてからの秒数（開く演出用）
-  rots: Rot4[];       // 第Ⅶ層の、それぞれの全体の四次元の向き
+  /** 図書館の中心から現在地まで（中心の近くなら null） */
+  origin: MapTarget | null;
+  /** 全体が収まるまでの残りの桁数、像に見せている速さ（桁/秒）、見せきれない度合い（zoom.ts） */
+  left: number; shown: number; warp: number;
 }
 
 export interface Label {
   x: number; y: number; text: string; sub?: string; a: number;
-  kind: 'land' | 'block' | 'player' | 'target' | 'universe' | 'room4' | 'whole' | 'floors';
+  kind: 'land' | 'block' | 'player' | 'target' | 'universe' | 'first' | 'whole' | 'floors' | 'decade';
   r?: number; behind?: boolean;
+  /** 見つけた本が画面に収まらないほど遠い */
+  far?: boolean;
   pts?: { x: number; y: number; k: number }[];   // 階の目盛り（k = 現在の階からの差）
 }
-
-const CUT = 1.8;                                  // 床から切断面まで（m）
 
 const band = (x: number, a0: number, a1: number, b0: number, b1: number) => smooth(a0, a1, x) * (1 - smooth(b0, b1, x));
 
@@ -67,12 +73,14 @@ interface Frame {
   cellPx: number; finite: boolean;
   /** 格子の描画に使う縮尺の、真の値からのずれと、その logUnit */
   off: number; logUnitR: number;
-  /** 現在地（view）、いまの階、カメラの行列 */
-  pv: THREE.Vector3; floorIdx: number; vp: THREE.Matrix4;
-  /** 断面模型を描けるか、その重み */
-  hiveOk: boolean; hiveA: number;
-  /** 空間の曲がり、いくつ目の全体か、第Ⅶ層の現れ方 */
-  kappa: number; G: number; hyperA: number;
+  /** 現在地（view）、いまの階 */
+  pv: THREE.Vector3; floorIdx: number;
+  /** 図書館の全体の大きさと中心（view。曲げる前の、まっすぐな座標で）、その中での現在地（一辺を 1 とした、中心からのずれ） */
+  box: THREE.Vector3; ctr: THREE.Vector3; frac: THREE.Vector3;
+  /** 切り出した塔の重み */
+  coreA: number;
+  /** 空間の曲がり、第Ⅶ層の現れ方、図書館の全体の現れ方 */
+  kappa: number; hyperA: number; boxA: number;
   /** 格子の重みと球の半径（第Ⅶ層では、一粒へ縮んでいく）、宇宙の外の色味 */
   flatA: number; ballR: number; beyondT: number;
 }
@@ -85,32 +93,42 @@ const fracOf = (v: number, pitch: number, ki: number) => {
   return [t - b, b];
 };
 
+const LOG_LIB = [LOG_LIB_X, LOG_LIB_Y, LOG_LIB_Z] as const;
+/** 符号と log10(m) で持つ隔たりを、10^log m を 1 として */
+const scaled = (w: MapTarget | null, log: readonly [number, number, number]) => {
+  const c = (s: number | undefined, l: number | undefined, u: number) => (s && Number.isFinite(l) ? s * Math.pow(10, Math.min(300, l! - u)) : 0);
+  return w ? new THREE.Vector3(c(w.sx, w.lx, log[0]), c(w.sy, w.ly, log[1]), c(w.sz, w.lz, log[2])) : new THREE.Vector3();
+};
+
 export class Map3D {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(FOV, 1, 0.002, 400);
   private composer: EffectComposer;
   private bloom: BloomEffect;
-  private tilt: TiltShiftEffect;
   private grade: GradeEffect;
   labels: Label[] = [];
   /** 第Ⅵ層の曲がり（0..1）と、第Ⅶ層の現れ方（0..1） */
   kappa = 0; hyperA = 0;
-  /** いくつ目の全体を見ているか（nest.ts）。whole はその全体の見えかた（0..1） */
-  G = 0; whole = 0;
+  /** 図書館の全体が収まりきった度合い（0..1） */
+  whole = 0;
 
-  hive = new HiveLayer();
+  core = new CoreLayer();
   lights = new LightsLayer();
   grid = new GridLayer();
   cosmos = new CosmosLayer();
-  weave = new WeaveLayer();
+  surge = new SurgeLayer();
+  binding = new Binding();
+  whole3 = new WholeLayer(this.binding);
   markers = new Markers();
 
   private res = new THREE.Vector2(1, 1);
   private baseDpr = 1; private prScale = 1; private fts: number[] = []; private prT = 0;
   private W = 1; private Hh = 1;
-  private hiveT0 = -1;        // 断面模型を描けるようになった時刻
-  private prevCam: { vp: THREE.Matrix4; T: { x: number; y: number; z: number }; unit: number } | null = null;
+  /** 速く引いているあいだ、竪穴の壁を流れていく桁の札 */
+  private passing: { rho: number; n: number }[] = [];
+  private calm = matchMedia('(prefers-reduced-motion: reduce)');
+  private warmed = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: false });
@@ -119,28 +137,30 @@ export class Map3D {
     this.composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new BloomEffect({ intensity: 0.9, luminanceThreshold: 0.55, luminanceSmoothing: 0.3, mipmapBlur: true, radius: 0.72 });
-    this.tilt = new TiltShiftEffect({ focusArea: 0.7, feather: 0.3, kernelSize: KernelSize.MEDIUM });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-    this.composer.addPass(new EffectPass(this.camera, this.bloom, this.tilt, tone));
+    this.composer.addPass(new EffectPass(this.camera, this.bloom, tone));
     this.grade = new GradeEffect();
     this.composer.addPass(new EffectPass(this.camera, this.grade));
 
-    this.scene.add(this.hive.pass.mesh);
+    this.scene.add(this.core.group);
     for (const p of this.lights.levels) this.scene.add(p);
     for (const g of this.grid.levels) this.scene.add(g.mesh);
     this.scene.add(this.grid.box.mesh);
     this.scene.add(this.cosmos.group);
-    this.scene.add(this.weave.pass.mesh);
-    this.scene.add(this.weave.group);
+    this.scene.add(this.surge.group);
+    this.scene.add(this.whole3.group);
     this.scene.add(this.markers.group);
   }
 
-  /** 断面模型のシェーダーが組み上がったか */
-  hiveReady = false;
-  /** 大きなシェーダーを、地図を開く前に裏で組み立てておく */
+  /** シェーダーを、地図を開く前に裏で組み立てておく */
   warm() {
-    this.hive.pass.prepare(this.renderer);
-    this.weave.pass.prepare(this.renderer);
+    if (this.warmed) return;
+    this.warmed = true;
+    // 組み立ては描く先の色空間ごとに分かれるので、本番と同じ描き先を選んでおく
+    const r = this.renderer, was = r.getRenderTarget();
+    r.setRenderTarget(this.composer.inputBuffer);
+    r.compileAsync(this.scene, this.camera).catch(() => { /* 間に合わなければ、描くときに組み立てられる */ });
+    r.setRenderTarget(was);
   }
 
   resize(w: number, h: number, dpr: number) {
@@ -180,18 +200,19 @@ export class Map3D {
     this.adapt(s.dt, s.time);
     this.labels = [];
     const f = this.measure(s);
-    this.drawHive(s, f);
+    this.drawCore(s, f);
     this.drawLights(s, f);
     this.drawGrid(s, f);
     this.drawCosmos(s, f);
-    this.drawWeave(s, f);
+    this.drawDeep(s, f);
+    this.drawWhole(s, f);
     this.drawHere(s, f);
     this.drawTarget(s, f);
     // 仕上げ
-    const { cellPx, hiveA, kappa, hyperA } = f;
-    this.bloom.intensity = lerp(lerp(0.5, 1.2, 1 - hiveA), 0.85, hyperA);
-    this.tilt.blendMode.opacity.value = smooth(14, 60, cellPx) * 0.4;
-    this.grade.set(lerp(0.0005, 0.0045, Math.max(kappa * (1 - hyperA * 0.78), 0)), 0.022, 0.62, s.time % 10);
+    const { coreA, kappa, hyperA } = f;
+    const rush = s.warp * (this.calm.matches ? 0.3 : 1);
+    this.bloom.intensity = lerp(lerp(0.5, 1.2, 1 - coreA), 0.75, hyperA) + 0.15 * rush;
+    this.grade.set(lerp(0.0005, 0.0045, Math.max(kappa * (1 - hyperA * 0.85), 0)) + 0.007 * rush, 0.022, 0.62, s.time % 10);
     this.composer.render(s.dt);
   }
 
@@ -211,32 +232,45 @@ export class Map3D {
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(0, 0, 0);
     this.camera.updateMatrixWorld();
+    this.binding.face(new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0), new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1));
+    // 終幕の文や左の数表と重ならないように、全体の像を右（縦に持ったスマホでは上）へ寄せる
+    const span = 0.24 * Math.min(W * 0.9, Hh * 1.6), side = Math.max(0, Math.min(500 + span - W / 2, W / 2 - 150 - span));
+    const sx = W < 500 ? 0 : Hh < 480 ? -0.17 : W < 700 ? 0 : -side / W, sy = W < 700 && Hh >= 480 ? 0.13 : 0, sh = this.whole;
+    if ((sx || sy) && sh > 0) this.camera.setViewOffset(W, Hh, sx * W * sh, sy * Hh * sh, W, Hh);
+    else if (this.camera.view?.enabled) this.camera.clearViewOffset();
+    // 速さに視野が引き伸ばされる
+    const fov = FOV + 30 * s.warp * s.warp * (this.calm.matches ? 0.2 : 1);
+    if (Math.abs(fov - this.camera.fov) > 1e-3) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
 
     const cellPx = Math.pow(10, LOG_P - s.Z);
     const finite = unit < 1e300;
 
     // 層の重み
-    if (s.openAge < 0.1) this.hiveT0 = -1;
-    const hiveOk = this.hiveReady = this.hive.pass.prepare(this.renderer);
-    if (hiveOk && this.hiveT0 < 0) this.hiveT0 = s.time;
-    // 模型が組み上がるまでは、光の格子で代わりをする
-    const hiveA = hiveOk ? smooth(3, 10, cellPx) * smooth(0, 0.3, s.time - this.hiveT0) : 0;
+    const coreA = smooth(0.45, 1.8, cellPx);
     const kappa = smooth(1.9, 3.62, xl);            // 画面の幅 10^80 m あたりから 10^4000 m で完全に
-    const G = wholeAt(xl);
-    const hyperA = smooth(0.18, 0.6, G);
-    const shrink0 = Math.pow(10, -SHRINK * Math.min(1, G));
-    this.kappa = kappa; this.hyperA = hyperA; this.G = G;
-    this.whole = G > 0.5 ? wholeness(G, nearestWhole(G)) : 0;
+    // 第Ⅵ層の球は一粒の光に縮み、まわりに竪穴が口を開ける
+    const hyperA = smooth(3.66, 3.92, xl), ballR = BALL_R * Math.pow(10, -2.4 * smooth(3.62, 3.94, xl));
+    const boxA = 1 - smooth(1.5, 2.6, s.left);
+    this.kappa = kappa; this.hyperA = hyperA; this.whole = 1 - smooth(0.02, 1.0, s.left);
+    // 全体が見えてくるにつれて、注視点は現在地から図書館の中心へ移る
+    const box = new THREE.Vector3(), ctr = new THREE.Vector3(), frac = scaled(s.origin, LOG_LIB);
+    if (boxA > 0) {
+      box.set(...(LOG_LIB.map((l) => Math.pow(10, l - logUnit)) as [number, number, number]));
+      ctr.copy(frac).multiply(box).multiplyScalar(-smooth(0, 1.0, s.left));
+    }
+    // 最後の数桁で、空間は端と端を綴じ合わせるように曲がっていき、全体が見えるころには入れ子の環になっている
+    this.binding.step(s.left, s.dt, this.calm.matches, s.yaw);
+    if (boxA > 0) this.binding.set(box, ctr, frac, smooth(0, 1.0, s.left));
+    const pv = boxA > 0 ? this.binding.at(frac)
+      : finite ? new THREE.Vector3((pl.x - T.x) * inv, (pl.y - T.y) * inv, (pl.z - T.z) * inv) : new THREE.Vector3();
     const beyondT = smooth(26.5, 30, lw);
     this.paintSky(smooth(4.5, 8, lw), beyondT, kappa, hyperA);
 
     return {
       W, Hh, pr: this.renderer.getPixelRatio(), minWH: Math.min(W, Hh), unit, inv, logUnit, unitPx: Math.pow(10, pxPerUnitLog), pxAng: 2 * TAN / this.res.y,
       lw, xl, cellPx, finite, off: s.Zr - s.Z, logUnitR: s.Zr + pxPerUnitLog,
-      pv: finite ? new THREE.Vector3((pl.x - T.x) * inv, (pl.y - T.y) * inv, (pl.z - T.z) * inv) : new THREE.Vector3(),
-      floorIdx: Math.floor((pl.y + 0.2) / H),
-      vp: new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse),
-      hiveOk, hiveA, kappa, G, hyperA, flatA: (1 - smooth(0.3, 0.72, G)) * Math.pow(shrink0, 0.65), ballR: BALL_R * shrink0, beyondT,
+      pv, floorIdx: Math.floor((pl.y + 0.2) / H), box, ctr, frac,
+      coreA, kappa, hyperA, boxA, flatA: 1 - smooth(3.7, 3.93, xl), ballR, beyondT,
     };
   }
 
@@ -248,73 +282,32 @@ export class Map3D {
     (this.scene.background as THREE.Color).copy(c);
   }
 
-  /** Ⅰ・Ⅱ 断面模型 */
-  private drawHive(s: FrameState, f: Frame) {
-    const { W, Hh, pr, unit, inv, pxAng, lw, cellPx, finite, floorIdx, vp, hiveOk, hiveA } = f;
-    const T = s.T, pl = s.player;
-    if (hiveOk && hiveA > 0.004 && finite) {
-      const u = this.hive.mat.uniforms;
-      const br = Math.round(T.x / P), bq = Math.round(T.z / D);
-      u.uInvProj.value.copy(this.camera.projectionMatrixInverse);
-      u.uCamWorld.value.copy(this.camera.matrixWorld);
-      u.uCamPos.value.copy(this.camera.position);
-      u.uUnit.value = unit;
-      u.uOrigin.value.set(T.x - br * P, T.y - floorIdx * H, T.z - bq * D);
-      const pc = this.prevCam ?? { vp, T, unit };
-      u.uPrevVP.value.copy(pc.vp)
-        .multiply(new THREE.Matrix4().makeScale(1 / pc.unit, 1 / pc.unit, 1 / pc.unit))
-        .multiply(new THREE.Matrix4().makeTranslation(br * P - pc.T.x, floorIdx * H - pc.T.y, bq * D - pc.T.z));
-      u.uCut.value = CUT;
-      // 塊の大きさ（3^k 室）の倍数で割り切れる周期で巻き戻す
-      u.uSeed.value.set(mod(br, 6561), mod(floorIdx, 997), mod(bq, 6561));
-      u.uPlayer.value.set(pl.x - br * P, pl.y - floorIdx * H, pl.z - bq * D);
-      u.uPlayerRoom.value.set(pl.r - br, pl.q - bq);
-      u.uGaze.value = pl.yaw;
-      // 実体を見せる範囲。見ている所を中心に、開いた瞬間に現在の室から広がる
-      const age = s.time - this.hiveT0;
-      const grow = 1 - Math.pow(1 - Math.min(1, Math.max(0, (age - 0.55) / 1.7)), 3);
-      const o = u.uOrigin.value;
-      u.uPatch.value.set(o.x, o.z, lerp(A + 0.02, PATCH, grow));
-      u.uGrow.value = age < 0.55 ? 0 : 1 - grow;
-      u.uSolid.value = smooth(2.2, 5.5, cellPx) * smooth(0.15, 0.6, age);
-      // 針金の見通し。引くほど深く、低く構えるほど上の階も見える
-      const low = 1 - smooth(0.35, 1.0, s.pitch);
-      const near = smooth(50, 190, cellPx);
-      u.uWire.value.set(Math.min(75, Math.max(13, unit * 0.30)), lerp(1, Math.max(2.2, Math.min(14, unit * lerp(0.05, 0.16, low))), near), Math.min(260, Math.max(26, unit * 1.05)), lerp(0.85, 0.5, smooth(2.0, 2.9, lw)));
-      u.uLinePx.value = 1.15 * pr;
-      u.uLampA.value = smooth(9, 24, cellPx);
-      u.uTen.value = mod(floorIdx, 10);
-      u.uDrawR.value = age > 5 ? 1e5 : 4 + Math.pow(Math.max(0, age), 2.2) * unit * 0.55;
-      u.uPxAng.value = pxAng;
-      u.uTime.value = s.time % 1000;
-      u.uScan.value = smooth(-1.6, 0.4, s.Z);
-      u.uSteps.value = this.prScale < 0.8 ? 120 : 200;
-      u.uCells.value = this.prScale < 0.8 ? 44 : 64;
-      u.uHiQ.value = this.prScale < 0.75 ? 0 : 1;
-      this.hive.pass.render(this.renderer, this.res.x, this.res.y, hiveA);
-      this.prevCam = { vp, T: { ...T }, unit };
-      // 階の目盛り: 実体の、画面でいちばん右の角を通る縦の線
-      const fa = band(cellPx, 90, 170, 900, 1500) * smooth(1.2, 2.4, age) * (1 - smooth(1.15, 1.35, s.pitch));
-      if (fa > 0.01) {
-        const R = u.uPatch.value.z / Math.cos(Math.PI / 6), base = floorIdx * H - T.y;
-        let best = { x: -1e9, a: 0 };
-        for (let i = 0; i < 6; i++) {
-          const a = ((i + 0.5) * Math.PI) / 3, q = this.project(Math.cos(a) * R * inv, base * inv, Math.sin(a) * R * inv, W, Hh);
-          if (!q.behind && q.x > best.x) best = { x: q.x, a };
-        }
-        const pts: NonNullable<Label['pts']> = [];
-        for (let k = 4; k >= -16; k--) {
-          const q = this.project(Math.cos(best.a) * R * inv, (base + k * H) * inv, Math.sin(best.a) * R * inv, W, Hh);
-          if (!q.behind) pts.push({ x: q.x, y: q.y, k });
-        }
-        this.labels.push({ x: best.x, y: 0, kind: 'floors', a: fa, text: '', pts });
+  /** Ⅰ・Ⅱ 切り出した塔 */
+  private drawCore(s: FrameState, f: Frame) {
+    const { W, Hh, pr, unit, inv, unitPx, cellPx, finite, floorIdx, coreA } = f, T = s.T, pl = s.player;
+    const br = Math.round(T.x / P), bq = Math.round(T.z / D), o = { x: T.x - br * P, y: T.y - floorIdx * H, z: T.z - bq * D };
+    this.core.render({
+      o, you: { x: pl.x - br * P, y: pl.y - floorIdx * H, z: pl.z - bq * D }, base: { r: br, floor: floorIdx, q: bq }, here: { r: pl.r - br, q: pl.q - bq },
+      gaze: pl.yaw, unit, unitPx, cellPx, dpr: pr, res: this.res, time: s.time, dt: s.dt, age: s.openAge, alpha: finite ? coreA : 0, cam: this.camera,
+    });
+    // 段ごとの階の札: 画面でいちばん右の角に
+    const fa = band(cellPx, 60, 130, 900, 1500) * smooth(1.6, 2.6, s.openAge);
+    if (fa < 0.01 || !finite) return;
+    const pts: NonNullable<Label['pts']> = [];
+    for (const t of this.core.tiers.slice(0, 3)) {
+      let best = { x: -1e9, y: 0 };
+      for (let i = 0; i < 6; i++) {
+        const a = ((i + 0.5) * Math.PI) / 3, R = t.r / Math.cos(Math.PI / 6), q = this.project(Math.cos(a) * R * inv, (t.y + CUT - o.y) * inv, Math.sin(a) * R * inv, W, Hh);
+        if (!q.behind && q.x > best.x) best = q;
       }
-    } else { this.hive.pass.skip(); this.prevCam = null; }
+      if (best.x > 0) pts.push({ ...best, k: -Math.round(t.k) });
+    }
+    this.labels.push({ x: pts[0]?.x ?? 0, y: 0, kind: 'floors', a: fa, text: '', pts });
   }
 
   /** 光の格子 */
   private drawLights(s: FrameState, f: Frame) {
-    const { pr, inv, logUnit, cellPx, floorIdx, hiveA, kappa, flatA, ballR, beyondT, logUnitR, off } = f;
+    const { pr, inv, logUnit, floorIdx, coreA, kappa, flatA, ballR, beyondT, logUnitR, off } = f;
     const T = s.T, cutM = floorIdx * H + CUT - T.y;
     const tint = new THREE.Vector3(1, 1, 1).lerp(new THREE.Vector3(1.05, 0.98, 0.92), beyondT).lerp(new THREE.Vector3(0.95, 0.85, 1.25), kappa);
     // 描画用の縮尺 Zr で「1 区画の間隔が 5px 以上」になる最も細かい桁から 4 段
@@ -326,8 +319,7 @@ export class Map3D {
       const kt = kr - off;
       const spacingPx = Math.pow(10, kr + LOG_P - s.Zr);
       let a = smooth(4, 16, spacingPx) * smooth(-0.6, -0.05, kt);
-      // 断面模型が見えている縮尺では、室ごとの光は控えめに
-      if (kt < 0.5) a *= 1 - 0.92 * hiveA; else a *= 1 - 0.85 * smooth(14, 60, cellPx);
+      a *= 1 - coreA;
       a *= 1 - smooth(LOG_SIDE - 0.2, LOG_SIDE + 0.4, kt);
       a *= flatA;
       pts.visible = a > 0.003;
@@ -355,7 +347,7 @@ export class Map3D {
 
   /** 区画の格子と、現在地を含む区画の箱 */
   private drawGrid(s: FrameState, f: Frame) {
-    const { W, Hh, pr, minWH, cellPx, kappa, flatA, ballR, beyondT, logUnitR, off } = f;
+    const { W, Hh, pr, minWH, coreA, kappa, flatA, ballR, beyondT, logUnitR, off } = f;
     const T = s.T;
     const kg0 = Math.ceil(s.Zr - LOG_P + Math.log10(42));
     const gridBase = lerp(0.4, 0.6, beyondT);
@@ -367,7 +359,7 @@ export class Map3D {
       const sPx = Math.pow(10, kr + LOG_P - s.Zr);
       let a = smooth(42, 150, sPx) * (1 - smooth(minWH * 0.45, minWH * 1.3, sPx));
       a *= smooth(0.55, 1.0, kt) * (1 - smooth(LOG_SIDE - 0.2, LOG_SIDE + 0.4, kt)) * flatA * gridBase;
-      a *= 1 - smooth(40, 110, cellPx);
+      a *= 1 - coreA;
       g.mesh.visible = a > 0.004;
       if (!g.mesh.visible) continue;
       const sc = Math.pow(10, kr - logUnitR);
@@ -387,7 +379,7 @@ export class Map3D {
     const bx = this.grid.box;
     bx.mesh.visible = false;
     if (focus && flatA > 0.01) {
-      const a = band(focus.px, 70, 160, minWH * 0.45, minWH * 0.75) * flatA * (1 - smooth(40, 110, cellPx));
+      const a = band(focus.px, 70, 160, minWH * 0.45, minWH * 0.75) * flatA * (1 - coreA);
       if (a > 0.01) {
         bx.mesh.visible = true;
         const u = bx.mat.uniforms;
@@ -438,78 +430,78 @@ export class Map3D {
     }
   }
 
-  /** Ⅶ 全体 */
-  private drawWeave(s: FrameState, f: Frame) {
-    const { W, Hh, pr, unitPx, pxAng, xl, vp, G, hyperA, ballR } = f;
-    // いま見えている全体が一粒の光に縮み、その粒をつなぐ、もっと大きな全体が現れる（nest.ts・weave.ts）
-    const ok7 = xl > 2.4 && this.weave.pass.prepare(this.renderer);
-    if (ok7 && G > 0.002) {
-      const o = Math.min(WHOLES, Math.floor(G) + 1), end = smooth(WHOLES - 0.1, WHOLES, G);
-      const make = (n: number): Whole => {
-        const d = G - n, q = n < 1 ? { L: [0, 0, 0, 1] as Quat, R: [0, 0, 0, 1] as Quat } : s.rots[n - 1].eased(d > 0 ? 1 : wholeness(G, n));
-        return { id: n, M: mat4d(q.L, q.R, new THREE.Matrix4()), ctr: new THREE.Vector3(), scale: S0 * Math.pow(10, -SHRINK * d), chi: CHI, soft: 0.5, far: 2.2, gain: 1, ctrBead: 1 };
-      };
-      const out = make(o), inn = make(o - 1);
-      // 粒と糸が画面いっぱいに重なる途中は、まぶしくなりすぎないように光を絞る
-      out.gain = smooth(0.02, 0.3, G - (o - 1)) * (1 - 0.34 * band(Math.log10(out.scale / S0), 0.06, 0.3, 0.9, 1.5));
-      out.ctrBead = smooth(0.62, 0.9, G - (o - 1));
-      if (o === WHOLES) { out.chi = lerp(CHI, 3.02, end); out.soft = lerp(0.5, 0.35, end); out.scale *= lerp(1, 1.12, end); }
-      // 一粒の位置（外側の全体を回すと、粒も一緒に動く）
-      const e = out.M.elements, w0 = 1 + e[15], c0 = 1 / Math.max(1e-3, w0);
-      inn.ctr.set(e[12] * c0, e[13] * c0, e[14] * c0).multiplyScalar(out.scale);
-      inn.scale *= 2 * c0;
-      inn.gain = o === 1 ? 0 : 1 - smooth(0.74, 0.95, G - (o - 1));
-      this.weave.render(this.renderer, this.camera, vp, [out, inn], { w: this.res.x, h: this.res.y, unitPx, dpr: pr, pxAng: pxAng, time: s.time % 1000, fast: this.prScale < 0.8 });
+  /** Ⅴ から先の速さと、Ⅶ の竪穴 */
+  private drawDeep(s: FrameState, f: Frame) {
+    const { W, Hh, pr, unitPx, xl, logUnit, logUnitR, off, hyperA, ballR, boxA } = f;
+    const well = smooth(3.68, 3.86, xl) * smooth(0.9, 2.1, s.left);
+    this.surge.update({
+      logUnitR, shown: s.shown, warp: s.warp, well, hole: ballR * 1.12, end: Math.pow(10, Math.min(6, LOG_LIB_Y - logUnit)) * 0.5,
+      grain: smooth(3.72, 3.92, xl) * smooth(0.95, 1.6, s.left) * (1 - 0.35 * s.warp), res: this.res, dpr: pr, time: s.time,
+    });
+    // 縮んでいく、さっきまでのすべて
+    const wa = band(xl, 3.66, 3.72, 3.92, 4.02);
+    if (wa > 0.01) {
+      const p = this.project(0, 0, 0, W, Hh);
+      this.labels.push({ x: p.x, y: p.y, kind: 'whole', r: ballR * unitPx, a: wa, text: t('map.whole'), sub: t('map.becoming') });
+    }
+    if (hyperA < 0.5) { this.passing.length = 0; return; }
+    // 桁の札。ゆっくりなら本当の半径のところに、速ければ、いま通りすぎた桁を書いて流す
+    const cx = Math.cos(s.yaw), cz = -Math.sin(s.yaw), an = Math.atan2(cz, cx), hr = 1 / Math.cos(an - Math.round(an / (Math.PI / 3)) * (Math.PI / 3));
+    const put = (rho: number, n: number, a: number) => {
+      const R = Math.pow(10, rho), p = this.project(cx * R * hr, SLOPE * R, cz * R * hr, W, Hh);
+      a *= smooth(-1.75, -1.35, rho) * (1 - smooth(-0.42, -0.2, rho)) * (hyperA - 0.5) * 2 * (1 - boxA);
+      if (a > 0.01 && !p.behind) this.labels.push({ x: p.x, y: p.y, kind: 'decade', a, r: R, text: `10${supNum(n)} m` });
+    };
+    const v = Math.abs(s.shown), slow = 1 - smooth(1.4, 2.6, v), dir = Math.sign(s.shown) || 1;
+    if (slow > 0.01) for (let m = Math.ceil(logUnitR - 1.8); m < logUnitR - 0.1; m++) put(m - logUnitR, Math.round(m - off), slow);
+    for (const q of this.passing) q.rho -= dir * s.dt * 1.7;
+    this.passing = this.passing.filter((q) => q.rho > -1.9 && q.rho < 0);
+    if (v > 1.4 && (dir > 0 ? this.passing.every((q) => q.rho < -0.62) : this.passing.every((q) => q.rho > -1.28))) this.passing.push({ rho: dir > 0 ? -0.12 : -1.8, n: Math.round(logUnit) });
+    for (const q of this.passing) put(q.rho, q.n, 1 - slow);
+  }
 
-      // 注記: 縮んでいく「さっきまでの全体」と、全体の中のあなたの室
-      const d = G - (o - 1), ip = this.project(inn.ctr.x, inn.ctr.y, inn.ctr.z, W, Hh);
-      const rad = (o === 1 ? ballR : Math.tan(CHI / 2) * inn.scale) * unitPx / Math.max(0.05, this.camera.position.distanceTo(inn.ctr));
-      this.labels.push({ x: ip.x, y: ip.y, kind: 'whole', r: rad, behind: ip.behind, a: band(d, 0.10, 0.2, 0.62, 0.8),
-        text: t(o === 1 ? 'map.whole1' : o === 2 ? 'map.whole2' : 'map.whole3'), sub: t(o === 1 ? 'map.becoming1' : 'map.becoming2') });
-      const n = nearestWhole(G), me = n === o ? out : inn, mw = this.whole * hyperA;
-      if (mw > 0.01) {
-        const m = me.M.elements, k = 1 / Math.max(1e-3, 1 + m[15]), chi = Math.acos(Math.min(1, Math.max(-1, m[15])));
-        const pp = this.project(m[12] * k * me.scale + me.ctr.x, m[13] * k * me.scale + me.ctr.y, m[14] * k * me.scale + me.ctr.z, W, Hh);
-        this.labels.push({ x: pp.x, y: pp.y, kind: 'room4', a: mw * smooth(0, 0.2, me.chi - chi), text: t('map.yourRoom'), behind: pp.behind });
-      }
-    } else this.weave.skip();
+  /** Ⅶ 図書館の全体 */
+  private drawWhole(s: FrameState, f: Frame) {
+    const { W, Hh, pr, ctr, frac, boxA } = f;
+    const book = s.target && scaled(s.target, LOG_LIB).add(frac);
+    this.whole3.update({ a: boxA, ctr, bind: this.binding, you: frac, book, res: this.res, dpr: pr, time: s.time });
+    if (boxA < 0.01) return;
+    // 中心の「はじめの六角形」。現在地と重なるときは書かない
+    const o = this.binding.at(new THREE.Vector3()), c = this.project(o.x, o.y, o.z, W, Hh), p = this.project(f.pv.x, f.pv.y, f.pv.z, W, Hh);
+    this.labels.push({ x: c.x, y: c.y, kind: 'first', a: this.whole * smooth(24, 60, Math.hypot(c.x - p.x, c.y - p.y)), text: 'The First Hexagon', behind: c.behind });
   }
 
   /** 現在地 */
   private drawHere(s: FrameState, f: Frame) {
-    const { W, Hh, inv, unitPx, cellPx, finite, pv, kappa, hyperA } = f;
-    const pl = s.player;
-    const ok = finite && kappa < 0.99;
-    this.markers.update(pv, cellPx, unitPx, inv, pl.yaw, s.time, ok, 1 - hyperA);
+    const { W, Hh, inv, unitPx, cellPx, pv, hyperA, xl } = f;
+    this.markers.update(pv, cellPx, unitPx, inv, s.player.yaw, s.time, 1 - hyperA);
     const p = this.project(pv.x, pv.y, pv.z, W, Hh);
-    this.labels.push({ x: p.x, y: p.y, kind: 'player', a: 1 - smooth(0.0, 0.6, kappa), text: cellPx > 3 ? '' : t('map.youAreHere') });
+    this.labels.push({ x: p.x, y: p.y, kind: 'player', a: 1 - band(xl, 3.6, 3.7, 3.94, 4.04), text: cellPx > 3 ? '' : t('map.youAreHere'), behind: p.behind });
   }
 
-  /** 見つけた本 */
+  /** 見つけた本。遠すぎて画面に入らないあいだも、現在地から本当の向きへ線を伸ばす */
   private drawTarget(s: FrameState, f: Frame) {
-    const { W, Hh, logUnit, pv, hyperA } = f;
-    const mk = this.markers;
-    mk.tBeacon.visible = mk.tMark.visible = false;
-    if (s.target) {
-      const tg = s.target;
-      const fin = (l: number, sg: number) => (sg === 0 || !Number.isFinite(l) ? -Infinity : l);
-      const lx = fin(tg.lx, tg.sx), ly = fin(tg.ly, tg.sy), lz = fin(tg.lz, tg.sz);
-      const lm = Math.max(lx, ly, lz);
-      let tv: THREE.Vector3, far = false;
-      if (!Number.isFinite(lm)) tv = pv.clone();
-      else {
-        const dir = new THREE.Vector3(tg.sx * Math.pow(10, lx - lm), tg.sy * Math.pow(10, ly - lm), tg.sz * Math.pow(10, lz - lm));
-        const dl = lm - logUnit;
-        far = dl > 2.5;
-        tv = pv.clone().add(dir.multiplyScalar(Math.pow(10, Math.min(2.5, dl))));
-      }
-      if (!far && hyperA < 0.5) {
-        mk.tBeacon.visible = mk.tMark.visible = true;
-        mk.tBeacon.position.copy(tv); mk.tBeacon.scale.set(1, 0.32, 1);
-        mk.tMark.position.copy(tv); mk.tMark.scale.setScalar(0.035 * (1 + 0.15 * Math.sin(s.time * 4)));
-      }
-      const p = this.project(tv.x, tv.y, tv.z, W, Hh);
-      this.labels.push({ x: p.x, y: p.y, kind: 'target', a: far || hyperA > 0.5 ? 0 : 1, text: t('map.found'), behind: p.behind });
+    const { W, Hh, logUnit, pv, kappa, ballR, hyperA, boxA } = f, mk = this.markers, tg = s.target;
+    if (!tg) { mk.target(null); return; }
+    const lm = Math.max(...[tg.lx, tg.ly, tg.lz].filter((l): l is number => l !== undefined && Number.isFinite(l)), -Infinity);
+    const at = new THREE.Vector3();
+    let far = false;
+    if (Number.isFinite(lm)) {
+      // 向きは縮尺によらない。長さだけを、対数で決める
+      const dir = scaled(tg, [lm, lm, lm]), len = dir.length();
+      let lr = lm + Math.log10(len) - logUnit;
+      far = lr > 2;
+      // 第Ⅵ層では空間が球に畳まれ、どんなに遠い本も、その向きの縁に見えてくる
+      const k = smooth(0.25, 0.86, kappa) * (1 - smooth(0, 0.5, hyperA));
+      if (k > 0) { const r = Math.pow(10, Math.min(3, lr)); lr = lerp(Math.min(2.5, lr), Math.log10(ballR * Math.tanh(Math.min(12, r / ballR)) + 1e-9), k); }
+      at.copy(dir).multiplyScalar(Math.pow(10, Math.min(2.5, lr)) / len);
     }
+    // 全体の中では、綴じ具合に合わせた場所に
+    const tv = boxA > 0.5 ? this.binding.at(scaled(tg, LOG_LIB).add(f.frac)) : at.clone().add(pv);
+    if (boxA > 0.5) at.copy(tv).sub(pv);
+    const dist = at.length(), p = this.project(tv.x, tv.y, tv.z, W, Hh), o = this.project(pv.x, pv.y, pv.z, W, Hh);
+    const near = dist < 6, reach = 45, sep = p.behind ? 1e4 : Math.hypot(p.x - o.x, p.y - o.y);
+    mk.target({ from: pv, to: near ? tv : pv.clone().addScaledVector(at, Math.min(1, reach / dist)), open: !near, mark: near, beacon: boxA < 0.5 && kappa < 0.4, line: smooth(26, 70, sep) * (1 - 0.75 * boxA) * (1 - smooth(0, 0.2, this.binding.fold)), time: s.time, res: this.res, dpr: f.pr });
+    this.labels.push({ x: p.x, y: p.y, kind: 'target', a: 1, text: t('map.found'), behind: p.behind, far: !near || far });
   }
 }

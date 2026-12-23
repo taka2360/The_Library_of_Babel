@@ -123,9 +123,9 @@ export function drawFinale(v: HudView) {
     [t('finale.half'), 13, 0.82, 'ink'],
     [t('finale.shelved'), 13, 0.82, 'ink'],
     ['', 10, 0, 'ink'],
-    [t('finale.imagined'), 10, 0.8, 'amb'],
-    [t('finale.threads'), 12, 0.72, 'ink'],
-    [t('finale.grain'), 12, 0.72, 'ink'],
+    [t('finale.bind'), 13, 0.82, 'ink'],
+    [t('finale.link'), 13, 0.82, 'ink'],
+    [t('finale.true'), 12, 0.85, 'amb'],
   ];
   c.save();
   if (!narrow) shade(c, x + 150, y + 78, 330, 190, smooth(0.3, 1.4, age) * 0.95);
@@ -142,11 +142,10 @@ export function drawFinale(v: HudView) {
       c.globalAlpha = a;
       c.font = `${i === 0 ? '300 ' : ''}${size}px ${FONT}`;
       c.fillStyle = col === 'amb' ? AMB(al) : INK(al);
-      if (col === 'amb') spaced(c, text, x, y, 1.6);
-      else if (narrow) { for (const l of wrap(c, text, v.W - 44)) { txt(c, l, x, y); y += size * 1.6; } y -= size * 1.6; }
+      if (narrow) { for (const l of wrap(c, text, v.W - 44)) { txt(c, l, x, y); y += size * 1.6; } y -= size * 1.6; }
       else txt(c, text, x, y);
     }
-    y += i === 0 ? 32 : size * 1.7;
+    y += i === 0 ? 32 : !text && v.short ? 8 : size * (v.short ? 1.5 : 1.7);
   }
   c.restore();
 }

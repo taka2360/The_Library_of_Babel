@@ -1,7 +1,5 @@
-import { t } from '../../i18n';
 import { clamp } from '../../util/math';
-import { P } from '../../world/layout';
-import { AMB, FONT, GOLD, INK, shade, spacedC } from './draw';
+import { GOLD, INK, shade } from './draw';
 import type { HudView } from './view';
 
 // 画面の縁と、像の上に敷くもの。
@@ -64,50 +62,4 @@ export function drawFrame(v: HudView) {
   c.strokeStyle = INK(0.1 * a);
   c.beginPath(); c.moveTo(cx - 40, cy + 0.5); c.lineTo(cx - 26, cy + 0.5); c.moveTo(cx + 26, cy + 0.5); c.lineTo(cx + 40, cy + 0.5);
   c.moveTo(cx + 0.5, cy - 40); c.lineTo(cx + 0.5, cy - 26); c.moveTo(cx + 0.5, cy + 26); c.lineTo(cx + 0.5, cy + 40); c.stroke();
-}
-
-/** 縮尺の変化が速すぎて見せきれないとき、中心へ流れ込む光の筋 */
-export class Streaks {
-  private list = Array.from({ length: 260 }, () => ({ a: Math.random() * Math.PI * 2, r: Math.random(), s: 0.4 + Math.random() * 0.9 }));
-
-  draw(v: HudView, dt: number) {
-    const w = v.zoom.warp;
-    if (w < 0.02) return;
-    const c = v.c;
-    const cx = v.W / 2, cy = v.H / 2, R = Math.hypot(cx, cy);
-    const dir = v.zoom.vel >= 0 ? -1 : 1;
-    c.lineWidth = 1;
-    for (const s of this.list) {
-      s.r += dir * s.r * dt * (0.6 + 2.6 * w) * s.s;
-      if (s.r < 0.04) { s.r = 1; s.a = Math.random() * Math.PI * 2; }
-      if (s.r > 1) { s.r = 0.05; s.a = Math.random() * Math.PI * 2; }
-      const r0 = s.r * R, r1 = r0 * (1 + 0.25 * w * s.s);
-      const a = w * 0.5 * Math.min(1, s.r * 3) * s.s;
-      const g = c.createLinearGradient(cx + Math.cos(s.a) * r0, cy + Math.sin(s.a) * r0, cx + Math.cos(s.a) * r1, cy + Math.sin(s.a) * r1);
-      g.addColorStop(0, AMB(dir < 0 ? a : 0)); g.addColorStop(1, AMB(dir < 0 ? 0 : a));
-      c.strokeStyle = g;
-      c.beginPath(); c.moveTo(cx + Math.cos(s.a) * r0, cy + Math.sin(s.a) * r0); c.lineTo(cx + Math.cos(s.a) * r1, cy + Math.sin(s.a) * r1); c.stroke();
-    }
-  }
-}
-
-/** 断面模型の準備が間に合わなかったとき、待ってもらう一言 */
-export class Preparing {
-  private a = 0;
-
-  draw(v: HudView, dt: number) {
-    const wait = !v.m3.hiveReady && v.openAge > 0.6 && Math.log10(P / 2.4) > v.zoom.Z;
-    this.a += ((wait ? 1 : 0) - this.a) * (1 - Math.exp(-dt * 4));
-    if (this.a < 0.02) return;
-    const c = v.c, cx = v.W / 2, cy = v.H / 2 + (v.short ? 88 : v.narrow || v.H < 900 ? -110 : 46), w = 90;
-    c.save(); c.globalAlpha = this.a;
-    c.font = `14px ${FONT}`; c.fillStyle = INK(0.8); c.textBaseline = 'alphabetic';
-    spacedC(c, t('map.preparing'), cx, cy, 4);
-    c.strokeStyle = INK(0.18); c.lineWidth = 1;
-    c.beginPath(); c.moveTo(cx - w, cy + 16.5); c.lineTo(cx + w, cy + 16.5); c.stroke();
-    const p = (v.time * 0.55) % 1, a = Math.max(0, p * 1.4 - 0.4), b = Math.min(1, p * 1.4);
-    c.strokeStyle = GOLD(0.95);
-    c.beginPath(); c.moveTo(cx - w + a * w * 2, cy + 16.5); c.lineTo(cx - w + b * w * 2, cy + 16.5); c.stroke();
-    c.restore();
-  }
 }

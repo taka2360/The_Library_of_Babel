@@ -38,7 +38,7 @@ export class Surface {
   u = 1;
   /** 測り直すたびに増える。描き置きの絵を作り直す合図 */
   rev = 0;
-  /** 画面の画素の細かさと、それに #hud の倍率（ui.css の zoom）を掛けた、1px あたりの画素 */
+  /** 画面の画素の細かさと、それに ui.css の zoom を掛けた、1px あたりの画素 */
   private dpr = 0; private d = 0;
 
   constructor(private cv: HTMLCanvasElement) {
@@ -48,7 +48,8 @@ export class Surface {
 
   private measure() {
     const { cv } = this;
-    this.w = cv.clientWidth; this.h = cv.clientHeight; this.dpr = devicePixelRatio; this.d = Math.min(devicePixelRatio, 2) * (cv.currentCSSZoom ?? 1);
+    this.w = cv.clientWidth; this.h = cv.clientHeight; this.dpr = devicePixelRatio; this.d = Math.min(devicePixelRatio, 2);
+    for (let e: Element | null = cv; e; e = e.parentElement) this.d *= parseFloat(getComputedStyle(e).zoom) || 1;
     if (!this.w || !this.h) return;
     this.u = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
     cv.width = Math.round(this.w * this.d); cv.height = Math.round(this.h * this.d);

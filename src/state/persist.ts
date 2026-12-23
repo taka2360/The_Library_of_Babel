@@ -1,3 +1,4 @@
+import type { LangSetting } from '../i18n';
 import { locate, parseAxis, trueRoom, type Far, type Room, type TrueRoom } from '../world/far';
 
 // 位置と設定の保存、共有 URL。
@@ -5,6 +6,7 @@ import { locate, parseAxis, trueRoom, type Far, type Room, type TrueRoom } from 
 export type QualitySetting = 'auto' | 'low' | 'medium' | 'high' | 'ultra';
 
 export interface Settings {
+  lang: LangSetting;
   headBob: boolean;
   fov: number;
   sensitivity: number;
@@ -19,7 +21,7 @@ export interface Settings {
   hud: 'full' | 'light' | 'off';
 }
 export const DEFAULT_SETTINGS: Settings = {
-  headBob: true, fov: 70, sensitivity: 1, volume: 0.7, hud: 'full', quality: 'auto', grain: false, vignette: false, chroma: false,
+  lang: 'auto', headBob: true, fov: 70, sensitivity: 1, volume: 0.7, hud: 'full', quality: 'auto', grain: false, vignette: false, chroma: false,
   flicker: !matchMedia('(prefers-reduced-motion: reduce)').matches,
 };
 

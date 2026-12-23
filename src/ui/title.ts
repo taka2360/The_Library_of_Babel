@@ -1,3 +1,4 @@
+import { onLangChange, t, translate, tx, type TextKey } from '../i18n';
 import type { Settings, QualitySetting } from '../state/persist';
 import { Emblem } from './emblem';
 
@@ -8,58 +9,66 @@ type Pane = 'settings' | 'keys';
 
 export interface TitleActions { enter(): void; search(): void; map(): void; warp(): void; share(): void; home(): void; tick(): void }
 
-const QUALITY: [QualitySetting, string][] = [['auto', '自動'], ['low', '低'], ['medium', '中'], ['high', '高'], ['ultra', '最高']];
+const QUALITY: QualitySetting[] = ['auto', 'low', 'medium', 'high', 'ultra'];
 
-const slider = (k: string, label: string, min: number, max: number, step: number) =>
-  `<div class="opt"><span id="o-${k}">${label}</span><div><input type="range" data-k="${k}" aria-labelledby="o-${k}" min="${min}" max="${max}" step="${step}"><span class="val" data-v="${k}"></span></div></div>`;
-const check = (k: string, label: string, text: string) =>
-  `<div class="opt"><span>${label}</span><div><label><input type="checkbox" data-k="${k}">${text}</label></div></div>`;
-const keys = (k: string[], text: string) => `<div><dt>${k.map((x) => (x.length > 1 && !/^[A-Z]/.test(x) ? x : `<kbd>${x}</kbd>`)).join('')}</dt><dd>${text}</dd></div>`;
+const span = (key: TextKey) => `<span ${tx(key)}></span>`;
+const slider = (k: string, label: TextKey, min: number, max: number, step: number) =>
+  `<div class="opt"><span id="o-${k}" ${tx(label)}></span><div><input type="range" data-k="${k}" aria-labelledby="o-${k}" min="${min}" max="${max}" step="${step}"><span class="val" data-v="${k}"></span></div></div>`;
+const check = (k: string, label: TextKey, text: TextKey) =>
+  `<div class="opt">${span(label)}<div><label><input type="checkbox" data-k="${k}">${span(text)}</label></div></div>`;
+const box = (k: string, label: TextKey) => `<label><input type="checkbox" data-k="${k}">${span(label)}</label>`;
+/** 一列の中から一つ選ぶ。中身は [値, 見出し] */
+const seg = (k: string, id: string, label: TextKey, items: [string, string][]) =>
+  `<div class="opt"><span id="${id}" ${tx(label)}></span><div class="seg" role="radiogroup" aria-labelledby="${id}">${items.map(([v, t]) => `<label><input type="radio" name="${k}" data-k="${k}" value="${v}">${t}</label>`).join('')}</div></div>`;
+/** 操作の一行。k は釦の刻印、word は言葉で示すもの */
+const cap = (k: string) => `<kbd>${k}</kbd>`;
+const keys = (k: string, text: TextKey) => `<div><dt>${k}</dt><dd ${tx(text)}></dd></div>`;
 
 const SETTINGS = `
-  <h2>設定</h2>
-  <h3>映像</h3>
-  <div class="opt"><span id="o-q">画質</span><div class="seg" role="radiogroup" aria-labelledby="o-q">${QUALITY.map(([v, t]) => `<label><input type="radio" name="quality" data-k="quality" value="${v}">${t}</label>`).join('')}</div></div>
-  ${slider('fov', '視野角', 55, 100, 1)}
-  <div class="opt"><span>映画的な効果</span><div>
-    <label><input type="checkbox" data-k="grain">粒子</label><label><input type="checkbox" data-k="vignette">周辺減光</label><label><input type="checkbox" data-k="chroma">色収差</label></div></div>
-  ${check('flicker', '灯りの揺らぎ', '弱った灯りが揺れ、ときどき翳りが回廊を渡る')}
-  <div class="opt"><span id="o-h">館内の表示</span><div class="seg" role="radiogroup" aria-labelledby="o-h">${[['full', 'すべて'], ['light', '控えめ'], ['off', 'なし']].map(([v, t]) => `<label><input type="radio" name="hud" data-k="hud" value="${v}">${t}</label>`).join('')}</div></div>
-  <h3>操作と音</h3>
-  ${slider('sensitivity', '視点の感度', 0.3, 2.5, 0.05)}
-  ${check('headBob', '頭の揺れ', '歩くと視点が揺れる（酔いやすい方はオフに）')}
-  ${slider('volume', '音量', 0, 1, 0.01)}`;
+  <h2 ${tx('settings.title')}></h2>
+  ${seg('lang', 'o-l', 'settings.language', [['auto', span('settings.langAuto')], ['ja', '<span lang="ja">日本語</span>'], ['en', '<span lang="en">English</span>']])}
+  <h3 ${tx('settings.video')}></h3>
+  ${seg('quality', 'o-q', 'settings.quality', QUALITY.map((v) => [v, span(`quality.${v}`)]))}
+  ${slider('fov', 'settings.fov', 55, 100, 1)}
+  <div class="opt">${span('settings.effects')}<div>
+    ${box('grain', 'settings.grain')}${box('vignette', 'settings.vignette')}${box('chroma', 'settings.chroma')}</div></div>
+  ${check('flicker', 'settings.flicker', 'settings.flickerText')}
+  ${seg('hud', 'o-h', 'settings.hud', (['full', 'light', 'off'] as const).map((v) => [v, span(`hudLevel.${v}`)]))}
+  <h3 ${tx('settings.controls')}></h3>
+  ${slider('sensitivity', 'settings.sensitivity', 0.3, 2.5, 0.05)}
+  ${check('headBob', 'settings.headBob', 'settings.headBobText')}
+  ${slider('volume', 'settings.volume', 0, 1, 0.01)}`;
 
 const FINGERS = `<div class="by-touch">
-  <h2>操作</h2>
-  <h3>歩く</h3>
-  <dl>${keys(['画面の左側'], '触れて倒すと歩く。大きく倒すと早歩き')}
-  ${keys(['画面の右側'], 'なぞって見回す')}
-  ${keys(['跳ぶ'], '換気孔の手すり際では、乗り越えて飛び降りる。落ちているあいだは、近くの階につかまる')}
-  ${keys(['歩き続ける'], '回廊に沿って自動で歩く。視線は自由に動かせる')}</dl>
-  <h3>読む</h3>
-  <dl>${keys(['本を叩く'], '手に取る')}
-  ${keys(['頁をはらう'], '頁をめくる')}
-  ${keys(['頁を叩く'], '拡大する・もとに戻す')}</dl></div>`;
+  <h2 ${tx('keys.title')}></h2>
+  <h3 ${tx('keys.walk')}></h3>
+  <dl>${keys(span('keys.leftSide'), 'keys.leftSideText')}
+  ${keys(span('keys.rightSide'), 'keys.rightSideText')}
+  ${keys(span('keys.jump'), 'keys.jumpText')}
+  ${keys(span('keys.walkOn'), 'keys.walkOnTouchText')}</dl>
+  <h3 ${tx('keys.read')}></h3>
+  <dl>${keys(span('keys.tapBook'), 'keys.tapBookText')}
+  ${keys(span('keys.swipePage'), 'keys.swipePageText')}
+  ${keys(span('keys.tapPage'), 'keys.tapPageText')}</dl></div>`;
 
 const KEYS = `${FINGERS}<div class="by-keys">
-  <h2>操作</h2>
-  <h3>歩く</h3>
-  <dl>${keys(['W', 'A', 'S', 'D'], '移動。階段は入口から螺旋に沿って歩く')}
-  ${keys(['Shift'], '早歩き')}
-  ${keys(['Space'], '跳ぶ。換気孔の手すり際では、乗り越えて飛び降りる。落ちているあいだは、近くの階につかまる')}
-  ${keys(['R'], '歩き続ける。視線は自由に動かせる')}
-  ${keys(['マウス'], '視点')}</dl>
-  <h3>読む・探す</h3>
-  <dl>${keys(['E', 'クリック'], '見つめている本を手に取る')}
-  ${keys(['F'], '文章から本を探す')}
-  ${keys(['M'], '立体図を開く')}
-  ${keys(['G'], '別の室へ。座標を指すか、くじを引く')}</dl>
-  <h3>そのほか</h3>
-  <dl>${keys(['Esc'], '一時停止')}
-  ${keys(['1', '2', '3', '4'].map((x) => `K${x}`), '画質を切り替える')}
-  ${keys(['H'], '館内の表示を切り替える（すべて・控えめ・なし）')}
-  ${keys(['F3'], '計測を表示する')}</dl></div>`.replace(/<kbd>K(\d)/g, '<kbd>$1');
+  <h2 ${tx('keys.title')}></h2>
+  <h3 ${tx('keys.walk')}></h3>
+  <dl>${keys(['W', 'A', 'S', 'D'].map(cap).join(''), 'keys.moveText')}
+  ${keys(cap('Shift'), 'keys.runText')}
+  ${keys(cap('Space'), 'keys.spaceText')}
+  ${keys(cap('R'), 'keys.walkOnText')}
+  ${keys(span('keys.mouse'), 'keys.lookText')}</dl>
+  <h3 ${tx('keys.readFind')}></h3>
+  <dl>${keys(cap('E') + span('keys.click'), 'keys.takeText')}
+  ${keys(cap('F'), 'keys.findText')}
+  ${keys(cap('M'), 'keys.mapText')}
+  ${keys(cap('G'), 'keys.warpText')}</dl>
+  <h3 ${tx('keys.other')}></h3>
+  <dl>${keys(cap('Esc'), 'keys.pauseText')}
+  ${keys(['1', '2', '3', '4'].map(cap).join(''), 'keys.qualityText')}
+  ${keys(cap('H'), 'keys.hudText')}
+  ${keys(cap('F3'), 'keys.perfText')}</dl></div>`;
 
 export class TitleUI {
   private el = document.getElementById('title') as HTMLElement;
@@ -72,21 +81,25 @@ export class TitleUI {
   private pane: Pane | null = null;
   private timer = 0;
   private ready = false;
+  private entered = false;
+  /** 言語を切り替えたら、書き直せるように */
+  private state = () => '';
+  private walked = () => '';
 
   constructor(s: Settings, onChange: () => void, private act: TitleActions) {
     this.menu.className = 'menu';
-    this.menu.setAttribute('aria-label', '題の画面');
-    const items: [string, string][] = [['enter', '図書館に入る'], ['search', '本を探す'], ['map', '立体図'], ['warp', '別の室へ'], ['settings', '設定'], ['keys', '操作'], ['share', 'この場所の URL をコピー'], ['home', 'はじめの六角形へ戻る']];
-    this.menu.innerHTML = `<p class="state"></p>` + items.map(([a, t], i) =>
-      `<button data-a="${a}" style="--i:${i + 1}"${a === 'enter' ? ' class="lead"' : ''}${a === 'settings' || a === 'keys' ? ` aria-expanded="false" aria-controls="pane-${a}"` : ''}>${t}</button>`).join('');
+    this.menu.setAttribute('data-i18n-label', 'menu.aria');
+    const items = ['enter', 'search', 'map', 'warp', 'settings', 'keys', 'share', 'home'] as const;
+    this.menu.innerHTML = `<p class="state"></p>` + items.map((a, i) =>
+      `<button data-a="${a}" ${tx(`menu.${a}`)} style="--i:${i + 1}"${a === 'enter' ? ' class="lead"' : ''}${a === 'settings' || a === 'keys' ? ` aria-expanded="false" aria-controls="pane-${a}"` : ''}></button>`).join('');
     this.foot.className = 'foot';
     this.foot.innerHTML = '<span class="place"></span><span class="walked"></span><span class="status" role="status"></span>';
     this.el.append(this.menu, this.foot);
     for (const [k, html] of [['settings', SETTINGS], ['keys', KEYS]] as const) {
       const p = document.createElement('section');
-      p.className = 'pane'; p.id = `pane-${k}`; p.hidden = true; p.innerHTML = `${html}<button class="btn done">閉じる</button>`;
+      p.className = 'pane'; p.id = `pane-${k}`; p.hidden = true; p.innerHTML = `${html}<button class="btn done" ${tx('common.close')}></button>`;
       p.querySelector('.done')!.addEventListener('click', () => { this.open(null); this.menu.querySelector<HTMLElement>(`[data-a=${k}]`)!.focus({ preventScroll: true }); });
-      p.setAttribute('aria-label', k === 'settings' ? '設定' : '操作');
+      p.setAttribute('data-i18n-label', k === 'settings' ? 'settings.title' : 'keys.title');
       p.addEventListener('click', (e) => e.stopPropagation());
       this.el.append(p);
       this.panes[k] = p;
@@ -112,6 +125,9 @@ export class TitleUI {
       if (/^(Arrow|Space|Enter|Digit)/.test(e.code)) e.stopPropagation();
     });
     this.bind(s, onChange);
+    translate(this.menu);
+    Object.values(this.panes).forEach(translate);
+    onLangChange(() => { this.setState(this.state); this.setWalked(this.walked); this.status(''); });
     this.emblem.progress = 0.06; // 最初の一筋は、すぐに彫りはじめる
     this.emblem.run(true);
   }
@@ -171,6 +187,7 @@ export class TitleUI {
 
   /** 読み込みの進み具合（0..1） */
   loading(text: string, f: number) {
+    this.what.removeAttribute('data-i18n'); // ここからは、進み具合の字を呼ぶ側が決める
     this.what.textContent = text;
     this.pct.textContent = String(Math.round(f * 100));
     this.emblem.progress = f;
@@ -182,15 +199,23 @@ export class TitleUI {
     this.menu.querySelector<HTMLElement>('.lead')!.focus({ preventScroll: true });
   }
   /** いちど入ったあとは「戻る」 */
-  setEntered() { this.menu.querySelector('.lead')!.textContent = '図書館へ戻る'; this.setState(''); }
+  setEntered() {
+    if (!this.entered) {
+      this.entered = true;
+      const lead = this.menu.querySelector('.lead')!;
+      lead.setAttribute('data-i18n', 'menu.back');
+      lead.textContent = t('menu.back');
+    }
+    this.setState();
+  }
 
   /** 項目の上の一文（前回の場所から、共有された本、など） */
-  setState(t: string) { this.menu.querySelector('.state')!.textContent = t; }
-  setPlace(t: string) { this.foot.querySelector('.place')!.textContent = t; }
-  setWalked(t: string) { this.foot.querySelector('.walked')!.textContent = t; }
-  status(t: string) {
+  setState(text = () => '') { this.state = text; this.menu.querySelector('.state')!.textContent = text(); }
+  setPlace(text: string) { this.foot.querySelector('.place')!.textContent = text; }
+  setWalked(text: () => string) { this.walked = text; this.foot.querySelector('.walked')!.textContent = text(); }
+  status(text: string) {
     const el = this.foot.querySelector('.status')!;
-    el.textContent = t;
+    el.textContent = text;
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => (el.textContent = ''), 3500);
   }

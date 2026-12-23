@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { LANDMARKS, LOG_LIB_X, UNIVERSE_LOG, lengthText, supNum } from '../scale';
 import { ACTS, MILESTONES, NEST } from '../acts';
 import { AMB, FONT, GOLD, INK, SERIF, hexPath, spacedC, txt } from './draw';
@@ -59,9 +60,9 @@ export function drawLadder(v: HudView) {
   // 目印の名（左側）。重なるものは省く
   c.font = `12px ${FONT}`; c.textAlign = 'right'; c.textBaseline = 'middle';
   let lastY = 1e9;
-  const marks: [string, number][] = [['人', LANDMARKS[0].log], ['閲覧室', LANDMARKS[1].log], ['都市', LANDMARKS[3].log], ['地球', LANDMARKS[4].log],
-    ['太陽系', LANDMARKS[6].log], ['銀河', LANDMARKS[8].log], ['観測可能な宇宙', UNIVERSE_LOG], ['プランクの入れ子', UNIVERSE_LOG + NEST],
-    ['10¹⁰⁰⁰ m', 1000], ['10¹⁰⁰⁰⁰ m', 10000], ['10¹⁰⁰⁰⁰⁰ m', 100000], ['図書館の一辺', LOG_LIB_X]];
+  const marks: [string, number][] = [...[0, 1, 3, 4, 6].map((i): [string, number] => [t(`land.${LANDMARKS[i].id}`), LANDMARKS[i].log]),
+    [t('land.galaxy'), LANDMARKS[8].log], [t('land.universe'), UNIVERSE_LOG], [t('map.nest'), UNIVERSE_LOG + NEST],
+    ['10¹⁰⁰⁰ m', 1000], ['10¹⁰⁰⁰⁰ m', 10000], ['10¹⁰⁰⁰⁰⁰ m', 100000], [t('map.librarySide'), LOG_LIB_X]];
   for (const [name, lg] of marks) {
     const y = ladderY(v.zoom, Math.min(v.zoom.Umax, v.zoom.uForW(lg)));
     if (y < top || Math.abs(lastY - y) < 15) continue;
@@ -103,7 +104,7 @@ export function drawLadder(v: HudView) {
   }
   // 上下の見出し
   c.font = `11px ${FONT}`; c.textAlign = 'center'; c.fillStyle = INK(0.7);
-  c.textBaseline = 'bottom'; spacedC(c, '全体', x, y0 - 12, 3);
-  c.textBaseline = 'top'; spacedC(c, '一室', x, y1 + 12, 3);
+  c.textBaseline = 'bottom'; spacedC(c, t('map.ladderTop'), x, y0 - 12, 3);
+  c.textBaseline = 'top'; spacedC(c, t('map.ladderBottom'), x, y1 + 12, 3);
   c.restore();
 }

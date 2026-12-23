@@ -1,3 +1,4 @@
+import { lang, onLangChange } from '../../i18n';
 import { supRuns } from '../../ui/text';
 
 // 注記を描く道具: 色・字体・字の置き方。
@@ -6,7 +7,10 @@ export const INK = (a: number) => `rgba(236,229,214,${a})`;
 export const AMB = (a: number) => `rgba(222,172,102,${a})`;
 export const GOLD = (a: number) => `rgba(255,214,150,${a})`;
 export const COOLC = (a: number) => `rgba(165,204,214,${a})`;
-export const FONT = '"Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif JP",serif';
+/** 本文の字体。言語で替わる */
+const bodyFont = () => (lang() === 'ja' ? '"Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif JP",serif' : '"Palatino Linotype",Palatino,"Book Antiqua","Times New Roman",serif');
+export let FONT = bodyFont();
+onLangChange(() => { FONT = bodyFont(); });
 export const SERIF = '"Cormorant Garamond","EB Garamond","Garamond","Times New Roman",serif';
 
 const fontPx = (c: CanvasRenderingContext2D) => parseFloat(/([\d.]+)px/.exec(c.font)![1]);
@@ -49,20 +53,21 @@ export function spaced(c: CanvasRenderingContext2D, t: string, x: number, y: num
   for (const ch of t) { txt(c, ch, x, y); x += txtW(c, ch) + sp; }
   c.textAlign = al;
 }
+/** 字間をあけたときの幅 */
+export function spacedW(c: CanvasRenderingContext2D, t: string, sp: number) {
+  const chars = [...t];
+  return chars.reduce((w, ch) => w + txtW(c, ch), sp * Math.max(0, chars.length - 1));
+}
 /** 字間をあけて、中央揃えで描く */
 export function spacedC(c: CanvasRenderingContext2D, t: string, cx: number, y: number, sp: number) {
-  const chars = [...t];
-  let w = 0;
-  for (const ch of chars) w += txtW(c, ch);
-  w += sp * Math.max(0, chars.length - 1);
-  spaced(c, t, cx - w / 2, y, sp);
+  spaced(c, t, cx - spacedW(c, t, sp) / 2, y, sp);
 }
-/** 幅に収まるよう、文字単位で折り返す（句読点で切れやすく） */
+/** 幅に収まるよう折り返す。日本語は文字単位（句読点で切れやすく）、欧文は語の切れ目で */
 export function wrap(c: CanvasRenderingContext2D, t: string, w: number): string[] {
   if (txtW(c, t) <= w) return [t];
   const out: string[] = [];
   let line = '';
-  for (const ch of t) {
+  for (const ch of lang() === 'ja' ? t : t.match(/\S+\s*/g) ?? []) {
     if (txtW(c, line + ch) > w && line) {
       // 行頭に句読点を置かない
       if ('、。，．）」'.includes(ch)) { line += ch; out.push(line); line = ''; continue; }

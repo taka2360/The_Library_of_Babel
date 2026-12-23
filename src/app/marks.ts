@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { MapTarget } from '../map/MapView';
 import { lengthText } from '../map/scale';
 import type { Player } from '../player/controls';
@@ -30,7 +31,7 @@ export function marks(player: Player, target: MapTarget | null): Mark[] {
   if (f?.via.kind === 'find') {
     // 探した本のそばまで来ている
     const dx = f.at.r * P - x, dz = f.at.q * D - z, dy = f.at.z - player.floor;
-    if (Math.hypot(dx, dz, dy * H) > 8) out.push({ at: Math.atan2(dx, -dz), text: `探した本　${metres(Math.hypot(dx, dz))}${dy ? `　${Math.abs(dy)} 階${dy > 0 ? '上' : '下'}` : ''}`, kind: 'book' });
-  } else if (target && (target.sx || target.sz)) out.push({ at: heading(target), text: '探した本', kind: 'book' });
+    if (Math.hypot(dx, dz, dy * H) > 8) out.push({ at: Math.atan2(dx, -dz), text: t('marks.foundAt', metres(Math.hypot(dx, dz)), dy ? t(dy > 0 ? 'floors.up' : 'floors.down', String(Math.abs(dy))) : ''), kind: 'book' });
+  } else if (target && (target.sx || target.sz)) out.push({ at: heading(target), text: t('marks.found'), kind: 'book' });
   return out;
 }

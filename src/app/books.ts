@@ -5,7 +5,7 @@ import type { MapView } from '../map/MapView';
 import type { Player } from '../player/controls';
 import { copyText, findUrl, roomUrl, type BookRef, type FindRef } from '../state/persist';
 import type { Hud } from '../ui/hud';
-import { floorsText, type Found, type SearchUI } from '../ui/search';
+import type { Found, SearchUI } from '../ui/search';
 import type { TitleUI } from '../ui/title';
 import { far, trueRoom, way } from '../world/far';
 import type { Session } from './session';
@@ -116,7 +116,7 @@ export class BookDesk {
   /** 見つけた本の方角と遠さを、立体図と方位の帯に伝える */
   private aim(f: Found) {
     const w = way(this.here(), f.res.addr);
-    this.o.map.target = Number.isFinite(w.ld) ? { ...w, floorText: floorsText(w) } : null;
+    this.o.map.target = Number.isFinite(w.ld) ? w : null;
   }
   /** 別の室へ移ったあと、目印を向け直す */
   reaim() { const { map, search } = this.o; if (map.target && search.found) this.aim(search.found); }

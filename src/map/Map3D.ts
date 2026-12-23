@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, TiltShiftEffect, KernelSize } from 'postprocessing';
 import { A, P, D, H } from '../world/layout';
+import { t } from '../i18n';
 import { LOG_LIB_X, LOG_LIB_Y, LOG_LIB_Z, LOG_SIDE, UNIVERSE_LOG, sci, supNum } from './scale';
 import { HiveLayer } from './layers/hive';
 import { LightsLayer } from './layers/lights';
@@ -400,8 +401,8 @@ export class Map3D {
         const near = 1 - Math.abs(focus.kt - k) * 5;
         if (!corner.behind && near > 0) {
           this.labels.push({ x: corner.x, y: corner.y, kind: 'block', a: a * near,
-            text: `${k < 6 ? Math.pow(10, k).toLocaleString('en-US') : '10' + supNum(k)} 室 四方`,
-            sub: `閲覧室 ${sci(3 * k, 0).replace('1 × ', '')}　·　本 ${sci(3 * k + Math.log10(640), 1)} 冊` });
+            text: t('map.blockSide', k < 6 ? Math.pow(10, k).toLocaleString('en-US') : '10' + supNum(k)),
+            sub: t('map.blockSub', sci(3 * k, 0).replace('1 × ', ''), sci(3 * k + Math.log10(640), 1)) });
         }
       }
     }
@@ -424,15 +425,15 @@ export class Map3D {
       const top = this.project(pv.x, pv.y + (l.flat ? 0 : r / 2), pv.z - (l.flat ? r / 2 : 0), W, Hh);
       const vol = (4 / 3) * Math.PI * Math.pow(Math.pow(10, l.log) / 2, 3);
       const rooms = Math.log10(vol / (P * D * H));
-      this.labels.push({ x: top.x, y: top.y, kind: 'land', a, text: l.name, sub: rooms > 0.5 ? `この中に閲覧室 ${sci(rooms, 1)} 室` : undefined });
+      this.labels.push({ x: top.x, y: top.y, kind: 'land', a, text: t(`land.${l.id}`), sub: rooms > 0.5 ? t('map.holdsRooms', sci(rooms, 1)) : undefined });
     }
     // 宇宙が点になったあとも、その位置を示しつづける
     const uPx = UNIVERSE_LOG - s.Z;
     const a = smooth(Math.log10(30), Math.log10(6), uPx) * (1 - smooth(0.2, 0.6, kappa));
     if (a > 0.01) {
       const p = this.project(pv.x, pv.y, pv.z, W, Hh);
-      this.labels.push({ x: p.x, y: p.y, kind: 'universe', a, text: '観測可能な宇宙',
-        sub: uPx > 0 ? `画面の上で ${Math.pow(10, uPx).toFixed(1)} 画素` : `画面の上で 1 画素の 10${supNum(Math.floor(uPx))}`,
+      this.labels.push({ x: p.x, y: p.y, kind: 'universe', a, text: t('land.universe'),
+        sub: uPx > 0 ? t('map.onScreen', Math.pow(10, uPx).toFixed(1)) : t('map.onScreenFraction', `10${supNum(Math.floor(uPx))}`),
         r: Math.max(0, Math.pow(10, uPx) / 2) });
     }
   }
@@ -464,12 +465,12 @@ export class Map3D {
       const d = G - (o - 1), ip = this.project(inn.ctr.x, inn.ctr.y, inn.ctr.z, W, Hh);
       const rad = (o === 1 ? ballR : Math.tan(CHI / 2) * inn.scale) * unitPx / Math.max(0.05, this.camera.position.distanceTo(inn.ctr));
       this.labels.push({ x: ip.x, y: ip.y, kind: 'whole', r: rad, behind: ip.behind, a: band(d, 0.10, 0.2, 0.62, 0.8),
-        text: o === 1 ? 'ここまで見てきた、すべて' : o === 2 ? 'さっきの「全体」' : 'その「全体」も', sub: o === 1 ? '光の一粒になっていく' : 'これも、光の一粒になっていく' });
+        text: t(o === 1 ? 'map.whole1' : o === 2 ? 'map.whole2' : 'map.whole3'), sub: t(o === 1 ? 'map.becoming1' : 'map.becoming2') });
       const n = nearestWhole(G), me = n === o ? out : inn, mw = this.whole * hyperA;
       if (mw > 0.01) {
         const m = me.M.elements, k = 1 / Math.max(1e-3, 1 + m[15]), chi = Math.acos(Math.min(1, Math.max(-1, m[15])));
         const pp = this.project(m[12] * k * me.scale + me.ctr.x, m[13] * k * me.scale + me.ctr.y, m[14] * k * me.scale + me.ctr.z, W, Hh);
-        this.labels.push({ x: pp.x, y: pp.y, kind: 'room4', a: mw * smooth(0, 0.2, me.chi - chi), text: 'あなたの室', behind: pp.behind });
+        this.labels.push({ x: pp.x, y: pp.y, kind: 'room4', a: mw * smooth(0, 0.2, me.chi - chi), text: t('map.yourRoom'), behind: pp.behind });
       }
     } else this.weave.skip();
   }
@@ -481,7 +482,7 @@ export class Map3D {
     const ok = finite && kappa < 0.99;
     this.markers.update(pv, cellPx, unitPx, inv, pl.yaw, s.time, ok, 1 - hyperA);
     const p = this.project(pv.x, pv.y, pv.z, W, Hh);
-    this.labels.push({ x: p.x, y: p.y, kind: 'player', a: 1 - smooth(0.0, 0.6, kappa), text: cellPx > 3 ? '' : 'あなたはここにいる' });
+    this.labels.push({ x: p.x, y: p.y, kind: 'player', a: 1 - smooth(0.0, 0.6, kappa), text: cellPx > 3 ? '' : t('map.youAreHere') });
   }
 
   /** 見つけた本 */
@@ -490,14 +491,14 @@ export class Map3D {
     const mk = this.markers;
     mk.tBeacon.visible = mk.tMark.visible = false;
     if (s.target) {
-      const t = s.target;
+      const tg = s.target;
       const fin = (l: number, sg: number) => (sg === 0 || !Number.isFinite(l) ? -Infinity : l);
-      const lx = fin(t.lx, t.sx), ly = fin(t.ly, t.sy), lz = fin(t.lz, t.sz);
+      const lx = fin(tg.lx, tg.sx), ly = fin(tg.ly, tg.sy), lz = fin(tg.lz, tg.sz);
       const lm = Math.max(lx, ly, lz);
       let tv: THREE.Vector3, far = false;
       if (!Number.isFinite(lm)) tv = pv.clone();
       else {
-        const dir = new THREE.Vector3(t.sx * Math.pow(10, lx - lm), t.sy * Math.pow(10, ly - lm), t.sz * Math.pow(10, lz - lm));
+        const dir = new THREE.Vector3(tg.sx * Math.pow(10, lx - lm), tg.sy * Math.pow(10, ly - lm), tg.sz * Math.pow(10, lz - lm));
         const dl = lm - logUnit;
         far = dl > 2.5;
         tv = pv.clone().add(dir.multiplyScalar(Math.pow(10, Math.min(2.5, dl))));
@@ -508,7 +509,7 @@ export class Map3D {
         mk.tMark.position.copy(tv); mk.tMark.scale.setScalar(0.035 * (1 + 0.15 * Math.sin(s.time * 4)));
       }
       const p = this.project(tv.x, tv.y, tv.z, W, Hh);
-      this.labels.push({ x: p.x, y: p.y, kind: 'target', a: far || hyperA > 0.5 ? 0 : 1, text: '見つけた本', behind: p.behind });
+      this.labels.push({ x: p.x, y: p.y, kind: 'target', a: far || hyperA > 0.5 ? 0 : 1, text: t('map.found'), behind: p.behind });
     }
   }
 }

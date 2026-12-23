@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { clamp } from '../../util/math';
 import { P } from '../../world/layout';
 import { AMB, FONT, GOLD, INK, shade, spacedC } from './draw';
@@ -101,10 +102,10 @@ export class Preparing {
     const c = v.c, cx = v.W / 2, cy = v.H / 2 + (v.short ? 88 : v.narrow || v.H < 900 ? -110 : 46), w = 90;
     c.save(); c.globalAlpha = this.a;
     c.font = `14px ${FONT}`; c.fillStyle = INK(0.8); c.textBaseline = 'alphabetic';
-    spacedC(c, '図面を広げています', cx, cy, 4);
+    spacedC(c, t('map.preparing'), cx, cy, 4);
     c.strokeStyle = INK(0.18); c.lineWidth = 1;
     c.beginPath(); c.moveTo(cx - w, cy + 16.5); c.lineTo(cx + w, cy + 16.5); c.stroke();
-    const t = (v.time * 0.55) % 1, a = Math.max(0, t * 1.4 - 0.4), b = Math.min(1, t * 1.4);
+    const p = (v.time * 0.55) % 1, a = Math.max(0, p * 1.4 - 0.4), b = Math.min(1, p * 1.4);
     c.strokeStyle = GOLD(0.95);
     c.beginPath(); c.moveTo(cx - w + a * w * 2, cy + 16.5); c.lineTo(cx - w + b * w * 2, cy + 16.5); c.stroke();
     c.restore();

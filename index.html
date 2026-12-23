@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#050403" />
   <title>バベルの図書館</title>
+  <!-- 言葉は src/i18n が言語に合わせて入れる。それまでは隠しておく -->
+  <style>html:not(.i18n) [data-i18n] { visibility: hidden; }</style>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -50 100 100'%3E%3Cg fill='none' stroke='%23c9a063' stroke-width='6'%3E%3Cpath d='M39 -22.5V22.5L0 45L-39 22.5V-22.5L0 -45z'/%3E%3Cpath d='M17 -10V10L0 20L-17 10V-10L0 -20z'/%3E%3C/g%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/src/ui/ui.css" />
 </head>
@@ -16,7 +18,7 @@
     <div id="hint">
       <div class="spine"></div>
       <div class="where"></div>
-      <div class="act"><kbd>E</kbd>手に取る</div>
+      <div class="act"><kbd>E</kbd><span data-i18n="hud.take">手に取る</span></div>
     </div>
     <div id="notice" role="status"></div>
     <canvas id="compass" aria-hidden="true"></canvas>
@@ -30,10 +32,10 @@
   <div id="title" class="is-loading">
     <div class="dusk"></div>
     <canvas id="emblem" aria-hidden="true"></canvas>
-    <div id="loading" role="status"><span class="pct" aria-hidden="true">0</span><span class="what">書架を組み立てています</span></div>
+    <div id="loading" role="status"><span class="pct" aria-hidden="true">0</span><span class="what" data-i18n="loading.shelves">書架を組み立てています</span></div>
     <header class="name">
-      <h1>バベルの図書館</h1>
-      <p class="epigraph"><span>宇宙（ほかの者たちは図書館と呼ぶ）は、不定の、おそらくは無限の数の六角形の回廊で成り立っている。</span><span>中央には大きな換気孔があり、低い手すりで囲まれている。</span></p>
+      <h1 data-i18n="app.title">バベルの図書館</h1>
+      <p class="epigraph"><span data-i18n="title.epigraph1">宇宙（ほかの者たちは図書館と呼ぶ）は、不定の、おそらくは無限の数の六角形の回廊で成り立っている。</span><span data-i18n="title.epigraph2">中央には大きな換気孔があり、低い手すりで囲まれている。</span></p>
     </header>
   </div>
 

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SegBuilder } from './lines';
-import { LANDMARKS } from '../scale';
+import { LANDMARKS, type LandId } from '../scale';
 import { mulberry32 } from '../../util/random';
 
 // 第Ⅲ・Ⅳ層の比較の目印。図書館（琥珀）の中に、私たちの知っている宇宙を青いホログラムとして実寸で重ねる。
@@ -158,7 +158,7 @@ void main() { vec2 c = vUv - 0.5; float r = length(c) * 2.0; float g = exp(-max(
   gl_FragColor = vec4(vec3(1.0, 0.62, 0.32) * g * uAlpha * 0.3, 1.0); }`;
 
 export interface Land {
-  name: string; log: number; obj: THREE.Object3D; flat: boolean;
+  id: LandId | 'moonOrbit'; log: number; obj: THREE.Object3D; flat: boolean;
   set: (a: number, s: CosmosFrame) => void;
 }
 export interface CosmosFrame { time: number; dpr: number; res: THREE.Vector2 }
@@ -168,12 +168,12 @@ export class CosmosLayer {
   lands: Land[] = [];
 
   constructor() {
-    const log = (name: string) => LANDMARKS.find((l) => l.name === name)!.log;
-    const add = (name: string, lg: number, obj: THREE.Object3D, flat: boolean, set: Land['set']) => {
+    const log = (id: LandId) => LANDMARKS.find((l) => l.id === id)!.log;
+    const add = (id: Land['id'], lg: number, obj: THREE.Object3D, flat: boolean, set: Land['set']) => {
       obj.traverse((o) => (o.frustumCulled = false));
       obj.visible = false;
       this.group.add(obj);
-      this.lands.push({ name, log: lg, obj, flat, set });
+      this.lands.push({ id, log: lg, obj, flat, set });
     };
     const ringLines = (radii: number[], seg: number, w = 1.0, glow = 4, color = CYAN) => {
       const sb = new SegBuilder();
@@ -186,19 +186,19 @@ export class CosmosLayer {
       for (const r of [0.5, 0.37, 0.24, 0.12]) sb.ring(r, 128, 0, [1, 1, 1, r === 0.5 ? 1 : 0.5]);
       for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; sb.line([Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12, 0], [Math.cos(a) * 0.5, 0, Math.sin(a) * 0.5, 0], 4, [1, 1, 1, 0.35]); }
       const gl = sb.build({ xform: ident, width: 0.9, glow: 4, color: CYAN });
-      add('都市', log('都市'), gl.mesh, true, (a, s) => { gl.mat.uniforms.uAlpha.value = a * 0.6; gl.set(s.res, s.dpr); });
+      add('city', log('city'), gl.mesh, true, (a, s) => { gl.mat.uniforms.uAlpha.value = a * 0.6; gl.set(s.res, s.dpr); });
     }
     // 地球: ホログラムの球
     {
       const m = new THREE.ShaderMaterial({ vertexShader: earthVert, fragmentShader: earthFrag, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, uniforms: { uAlpha: { value: 0 }, uTime: { value: 0 } } });
       const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 96, 64), m);
       const g = new THREE.Group(); g.add(mesh);
-      add('地球', log('地球'), g, false, (a, s) => { m.uniforms.uAlpha.value = a; m.uniforms.uTime.value = s.time; mesh.rotation.y = s.time * 0.05; });
+      add('earth', log('earth'), g, false, (a, s) => { m.uniforms.uAlpha.value = a; m.uniforms.uTime.value = s.time; mesh.rotation.y = s.time * 0.05; });
     }
     // 月の軌道
     {
       const gl = ringLines([0.5], 256, 0.9, 4);
-      add('月の軌道', Math.log10(7.69e8), gl.mesh, true, (a, s) => { gl.mat.uniforms.uAlpha.value = a * 0.7; gl.set(s.res, s.dpr); });
+      add('moonOrbit', Math.log10(7.69e8), gl.mesh, true, (a, s) => { gl.mat.uniforms.uAlpha.value = a * 0.7; gl.set(s.res, s.dpr); });
     }
     // 太陽: 粒状斑のある光球と、コロナ
     {
@@ -208,25 +208,25 @@ export class CosmosLayer {
       // コロナは画面に向いた板（view 空間で広げる）
       const corona = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), cm);
       const g = new THREE.Group(); g.add(corona, mesh);
-      add('太陽', log('太陽'), g, false, (a, s) => { m.uniforms.uAlpha.value = a; m.uniforms.uTime.value = s.time; cm.uniforms.uAlpha.value = a; });
+      add('sun', log('sun'), g, false, (a, s) => { m.uniforms.uAlpha.value = a; m.uniforms.uTime.value = s.time; cm.uniforms.uAlpha.value = a; });
     }
     // 太陽系: 惑星の軌道
     {
       const orbits = [0.387, 0.723, 1, 1.524, 5.2, 9.58, 19.2, 30.05].map((au) => (au / 30.05) * 0.5);
       const gl = ringLines(orbits, 220, 0.9, 4);
-      add('太陽系', log('太陽系'), gl.mesh, true, (a, s) => { gl.mat.uniforms.uAlpha.value = a * 0.6; gl.set(s.res, s.dpr); });
+      add('solarSystem', log('solarSystem'), gl.mesh, true, (a, s) => { gl.mat.uniforms.uAlpha.value = a * 0.6; gl.set(s.res, s.dpr); });
     }
     // 最も近い恒星（4.2 光年）までの円
     {
       const gl = ringLines([1], 256, 0.9, 4);
-      add('最も近い恒星まで', log('最も近い恒星まで'), gl.mesh, true, (a, s) => { gl.mat.uniforms.uAlpha.value = a * 0.6; gl.set(s.res, s.dpr); });
+      add('nearestStar', log('nearestStar'), gl.mesh, true, (a, s) => { gl.mat.uniforms.uAlpha.value = a * 0.6; gl.set(s.res, s.dpr); });
     }
     // 天の川銀河
     {
       const m = pointsMat(1.7);
       const pts = new THREE.Points(galaxyGeo(), m); pts.scale.setScalar(0.5);
       const g = new THREE.Group(); g.add(pts);
-      add('天の川銀河', log('天の川銀河'), g, true, (a, s) => { m.uniforms.uAlpha.value = a * 1.1; m.uniforms.uDpr.value = s.dpr; m.uniforms.uTime.value = s.time; });
+      add('milkyWay', log('milkyWay'), g, true, (a, s) => { m.uniforms.uAlpha.value = a * 1.1; m.uniforms.uDpr.value = s.dpr; m.uniforms.uTime.value = s.time; });
     }
     // 局所銀河群
     {
@@ -234,7 +234,7 @@ export class CosmosLayer {
       const pts = new THREE.Points(groupGeo(), m); pts.scale.setScalar(0.5);
       const gl = ringLines([0.5], 160, 0.7, 3);
       const g = new THREE.Group(); g.add(pts, gl.mesh);
-      add('局所銀河群', log('局所銀河群'), g, true, (a, s) => { m.uniforms.uAlpha.value = a; m.uniforms.uDpr.value = s.dpr; m.uniforms.uTime.value = s.time; gl.mat.uniforms.uAlpha.value = a * 0.3; gl.set(s.res, s.dpr); });
+      add('localGroup', log('localGroup'), g, true, (a, s) => { m.uniforms.uAlpha.value = a; m.uniforms.uDpr.value = s.dpr; m.uniforms.uTime.value = s.time; gl.mat.uniforms.uAlpha.value = a * 0.3; gl.set(s.res, s.dpr); });
     }
     // 観測可能な宇宙: 大規模構造の泡と、地平線の球
     {
@@ -244,7 +244,7 @@ export class CosmosLayer {
       for (let i = 1; i < 8; i++) { const ph = (i / 8) * Math.PI; const y = Math.cos(ph) * 0.5, r = Math.sin(ph) * 0.5; sb.ring(r, 128, y, [1, 1, 1, 0.5]); }
       const gl = sb.build({ xform: ident, width: 0.8, glow: 4, color: CYAN });
       const g = new THREE.Group(); g.add(pts, gl.mesh);
-      add('観測可能な宇宙', log('観測可能な宇宙'), g, false, (a, s) => { m.uniforms.uAlpha.value = a; m.uniforms.uDpr.value = s.dpr; m.uniforms.uTime.value = s.time; gl.mat.uniforms.uAlpha.value = a * 0.35; gl.set(s.res, s.dpr); });
+      add('universe', log('universe'), g, false, (a, s) => { m.uniforms.uAlpha.value = a; m.uniforms.uDpr.value = s.dpr; m.uniforms.uTime.value = s.time; gl.mat.uniforms.uAlpha.value = a * 0.35; gl.set(s.res, s.dpr); });
     }
   }
 }

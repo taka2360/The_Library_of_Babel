@@ -228,6 +228,17 @@ html:not(.touch) #hud:has(#loc .ax.wide) #keys { bottom: auto; top: 7.6rem; } /*
 #title .pane dt { display: flex; gap: .3rem; align-items: center; color: var(--dim); }
 #title .pane dd { margin: 0; line-height: 1.6; }
 
+/* ── 英語 ── 欧文の字体にし、縦書きの題は横に組み直す。文章の字間は詰める */
+html:lang(en) { --serif: "Palatino Linotype", Palatino, "Book Antiqua", "EB Garamond", "Times New Roman", serif; }
+html:lang(en) :is(#title .menu .state, #title .pane .opt, #title .pane dl > div, #title .name .epigraph, #search .lead, #search .modes, #warp .lead, #warp .note, #notice, #map .hint) { letter-spacing: .03em; }
+html:lang(en) #title .name { flex-direction: column; justify-content: center; align-items: flex-end; gap: 2.2rem; width: min(34rem, 40vw); text-align: right; }
+html:lang(en) #title .name h1 { writing-mode: horizontal-tb; font-size: min(5.6vw, 9.6vh); line-height: 1.12; letter-spacing: .03em; text-wrap: balance; }
+html:lang(en) #title .name .epigraph { writing-mode: horizontal-tb; align-self: flex-end; max-height: none; max-width: 23em; margin: 0; line-height: 1.75; }
+html:lang(en) #title .name .epigraph span { max-height: none; }
+html:lang(en) #title .name .epigraph span + span { margin-top: .7em; }
+html:lang(en) #search .far { grid-template-columns: 5.6rem 1fr; }
+html:lang(en) #search .far dt { white-space: nowrap; }
+
 /* ── 本を読む・書架を探す（共通の地） ── */
 #reader, #search, #warp { position: fixed; inset: 0; z-index: 8; display: none; background: rgba(6, 4, 2, .66); backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px); outline: none; }
 #reader.open, #search.open, #warp.open { display: flex; animation: veil-in .5s ease; }
@@ -518,6 +529,9 @@ html.touch #warp .axis input { font-size: 18px; }
   html.touch #title .pane:not([hidden]) { background: #080604; box-shadow: 0 0 0 100vmax rgba(6, 4, 2, .8); padding: 1rem 1.2rem; }
 }
 @media (max-width: 699px) {
+  /* 縦長の窓では、横組みの題が項目に重ならないように上へ */
+  html:lang(en) #title .name { left: 6.6vw; right: 6.6vw; top: 5vh; width: auto; height: auto; transform: none; align-items: flex-start; text-align: left; }
+  html:lang(en) #title .name h1 { font-size: min(10vw, 6vh); }
   #map .zb { bottom: 80px; }
   #map .grp.tr { top: 26px; right: 20px; }
   #map .grp.br { right: 20px; }

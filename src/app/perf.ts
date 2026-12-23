@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { WebGLRenderer } from 'three';
 import type { Player } from '../player/controls';
 
@@ -17,6 +18,6 @@ export class Perf {
     if (this.acc > 0.5) { this.fps = this.n / this.acc; this.acc = 0; this.n = 0; }
     if (!this.on) return;
     const i = this.renderer.info.render, { fps, player } = this;
-    this.el.textContent = `${fps.toFixed(0)} fps  ${(1000 / Math.max(fps, 1)).toFixed(1)} ms\ncalls ${i.calls}  tris ${(i.triangles / 1e6).toFixed(2)}M\nquality ${quality}  1-4 で切替\ngpu ${this.gpu.slice(0, 48)}\npos ${player.pos.x.toFixed(2)} ${player.pos.y.toFixed(2)} ${player.pos.z.toFixed(2)} stair=${player.onStair}`;
+    this.el.textContent = `${fps.toFixed(0)} fps  ${(1000 / Math.max(fps, 1)).toFixed(1)} ms\ncalls ${i.calls}  tris ${(i.triangles / 1e6).toFixed(2)}M\nquality ${quality}  ${t("perf.switch")}\ngpu ${this.gpu.slice(0, 48)}\npos ${player.pos.x.toFixed(2)} ${player.pos.y.toFixed(2)} ${player.pos.z.toFixed(2)} stair=${player.onStair}`;
   }
 }

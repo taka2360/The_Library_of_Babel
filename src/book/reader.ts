@@ -1,4 +1,5 @@
 import { BookId, spineTitle, localIndex, PAGE_CHARS, BOOK_PAGES } from './text';
+import { t, translate, tx } from '../i18n';
 import { ALPHABET, LINE_CHARS, PAGE_LINES } from '../world/layout';
 import { bookText } from './library';
 import { trueRoom } from '../world/far';
@@ -48,7 +49,7 @@ export class Reader {
     this.el.id = 'reader';
     this.el.tabIndex = -1;
     this.el.setAttribute('role', 'dialog');
-    this.el.setAttribute('aria-label', '本を読む');
+    this.el.setAttribute('data-i18n-label', 'reader.title');
     this.el.innerHTML = `
       <div class="meta"></div>
       <div class="desk"><div class="tome">
@@ -58,14 +59,15 @@ export class Reader {
         <div class="ribbon"></div>
       </div></div>
       <div class="nav">
-        <button class="btn" data-a="prev">前の頁</button>
-        <input class="scrub" type="range" min="1" max="${BOOK_PAGES}" step="1" aria-label="頁を選ぶ">
-        <span class="count"><input type="number" min="1" max="${BOOK_PAGES}" aria-label="頁の番号"> / ${BOOK_PAGES} 頁</span>
-        <button class="btn" data-a="next">次の頁</button>
-        <button class="btn" data-a="share">この頁の URL をコピー</button>
-        <button class="btn" data-a="close">本を戻す<span class="key">（E）</span></button>
+        <button class="btn" data-a="prev" ${tx('reader.prev')}></button>
+        <input class="scrub" type="range" min="1" max="${BOOK_PAGES}" step="1" data-i18n-label="reader.pick">
+        <span class="count"><input type="number" min="1" max="${BOOK_PAGES}" data-i18n-label="reader.number"> / ${BOOK_PAGES} <span ${tx('reader.pages')}></span></span>
+        <button class="btn" data-a="next" ${tx('reader.next')}></button>
+        <button class="btn" data-a="share" ${tx('reader.share')}></button>
+        <button class="btn" data-a="close"><span ${tx('reader.close')}></span><span class="key" ${tx('reader.closeKey')}></span></button>
       </div>
       <div class="status" role="status"></div>`;
+    translate(this.el);
     document.body.appendChild(this.el);
     const q = <T extends HTMLElement>(s: string) => this.el.querySelector(s) as T;
     this.left = q('.verso'); this.right = q('.recto'); this.leaf = q('.leaf');
@@ -73,7 +75,7 @@ export class Reader {
     this.el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
       const a = b.dataset.a;
       if (a === 'close') this.close();
-      else if (a === 'share') this.onShare?.().then((ok) => this.flash(ok ? 'この頁の URL をコピーしました' : 'URL をコピーできませんでした'));
+      else if (a === 'share') this.onShare?.().then((ok) => this.flash(t(ok ? 'reader.copied' : 'reader.copyFailed')));
       else this.step(a === 'next' ? 1 : -1);
     }));
     this.fingers(q('.tome'));
@@ -121,9 +123,9 @@ export class Reader {
 
   private layout() { this.el.classList.toggle('single', !wide.matches); }
 
-  private status(t: string) { this.el.querySelector('.status')!.textContent = t; }
-  private flash(t: string) {
-    this.status(t);
+  private status(text: string) { this.el.querySelector('.status')!.textContent = text; }
+  private flash(text: string) {
+    this.status(text);
     setTimeout(() => this.status(''), 2500);
   }
 
@@ -147,9 +149,9 @@ export class Reader {
     this.spread();
     const tk = ++this.token;
     this.scramble(tk);
-    bookText({ ...trueRoom(b, b.far), local: localIndex(b) }).then((t) => {
+    bookText({ ...trueRoom(b, b.far), local: localIndex(b) }).then((body) => {
       if (tk !== this.token || !this.book) return;
-      this.text = t;
+      this.text = body;
       this.settle = performance.now();
       if (reduced.matches) this.spread();
     }, (e) => {
@@ -157,7 +159,7 @@ export class Reader {
       if (tk !== this.token || !this.book) return;
       this.token++; // うごめく文字を止める
       this.spread();
-      this.status('本文を計算できませんでした。頁を読み込み直してください');
+      this.status(t('reader.textFailed'));
     });
   }
 

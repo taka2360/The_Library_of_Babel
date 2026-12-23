@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+import type { Way } from '../world/far';
 import { P, D, H, BOOK_PAGES, PAGE_LINES, LINE_CHARS, ALPHABET, BOOKS_PER_SHELF, SHELF_LEVELS } from '../world/layout';
 
 // 巨大な数はすべて log10 の double で持つ（BigInt は不要）。
@@ -12,20 +14,22 @@ export const LOG_LIB_Z = LOG_SIDE + Math.log10(D);
 export const LOG_LIB_Y = LOG_SIDE + Math.log10(H);
 export const WALK_SPEED = 1.35;
 
-export interface Landmark { name: string; log: number; note?: string }
+/** 名は辞書の land.<id>（札）と landOf.<id>（文の中） */
+export type LandId = 'person' | 'room' | 'cathedral' | 'city' | 'earth' | 'sun' | 'solarSystem' | 'nearestStar' | 'milkyWay' | 'localGroup' | 'universe';
+export interface Landmark { id: LandId; log: number }
 // 大きさ（m）の目印
 export const LANDMARKS: Landmark[] = [
-  { name: '人', log: Math.log10(1.7) },
-  { name: '閲覧室', log: Math.log10(7.2) },
-  { name: '大聖堂', log: Math.log10(150) },
-  { name: '都市', log: Math.log10(3e4) },
-  { name: '地球', log: Math.log10(1.2742e7) },
-  { name: '太陽', log: Math.log10(1.39e9) },
-  { name: '太陽系', log: Math.log10(9e12), note: '海王星の軌道' },
-  { name: '最も近い恒星まで', log: Math.log10(4.0e16) },
-  { name: '天の川銀河', log: Math.log10(9.5e20) },
-  { name: '局所銀河群', log: Math.log10(1e23) },
-  { name: '観測可能な宇宙', log: Math.log10(8.8e26) },
+  { id: 'person', log: Math.log10(1.7) },
+  { id: 'room', log: Math.log10(7.2) },
+  { id: 'cathedral', log: Math.log10(150) },
+  { id: 'city', log: Math.log10(3e4) },
+  { id: 'earth', log: Math.log10(1.2742e7) },
+  { id: 'sun', log: Math.log10(1.39e9) },
+  { id: 'solarSystem', log: Math.log10(9e12) }, // 海王星の軌道
+  { id: 'nearestStar', log: Math.log10(4.0e16) },
+  { id: 'milkyWay', log: Math.log10(9.5e20) },
+  { id: 'localGroup', log: Math.log10(1e23) },
+  { id: 'universe', log: Math.log10(8.8e26) },
 ];
 export const UNIVERSE_LOG = Math.log10(8.8e26);
 
@@ -49,23 +53,30 @@ export function lengthText(log: number): string {
   if (log < 0) return `${v(Math.pow(10, log + 2))} cm`;
   if (log < 3) return `${v(Math.pow(10, log))} m`;
   if (log < 10) return `${v(Math.pow(10, log - 3))} km`;
-  if (log < 15.5) return `${v(Math.pow(10, log - Math.log10(1.496e11)))} 天文単位`;
-  if (log < 24) return `${v(Math.pow(10, log - Math.log10(9.461e15)))} 光年`;
+  if (log < 15.5) return t('unit.au', v(Math.pow(10, log - Math.log10(1.496e11))));
+  if (log < 24) return t('unit.lightYears', v(Math.pow(10, log - Math.log10(9.461e15))));
   return `${sci(log)} m`;
 }
 
 /** 秒（log10）を時間の言葉に */
 export function durationText(logSec: number): string {
   const s = Math.pow(10, logSec);
-  if (logSec < 1.78) return `${Math.max(1, Math.round(s))} 秒`;
-  if (logSec < 3.56) return `${Math.round(s / 60)} 分`;
-  if (logSec < 5.24) return `${(s / 3600).toFixed(1)} 時間`;
-  if (logSec < 7.5) return `${Math.round(s / 86400).toLocaleString('en-US')} 日`;
+  if (logSec < 1.78) return t('unit.sec', String(Math.max(1, Math.round(s))));
+  if (logSec < 3.56) return t('unit.min', String(Math.round(s / 60)));
+  if (logSec < 5.24) return t('unit.hours', (s / 3600).toFixed(1));
+  if (logSec < 7.5) return t('unit.days', Math.round(s / 86400).toLocaleString('en-US'));
   const logYear = logSec - Math.log10(3.156e7);
   const age = Math.log10(1.38e10);
-  if (logYear < 6) return `${Math.round(Math.pow(10, logYear)).toLocaleString('en-US')} 年`;
-  if (logYear < age) return `${sci(logYear)} 年`;
-  return `${sci(logYear)} 年（宇宙の年齢の ${sci(logYear - age, 0)} 倍）`;
+  if (logYear < 6) return t('unit.years', Math.round(Math.pow(10, logYear)).toLocaleString('en-US'));
+  if (logYear < age) return t('unit.years', sci(logYear));
+  return t('unit.yearsOfUniverse', sci(logYear), sci(logYear - age, 0));
+}
+
+/** 上下の隔たり。fromHere = 「ここから」を添える */
+export function floorsText(w: Partial<Pick<Way, 'sy' | 'lf'>>, fromHere = false): string {
+  if (!w.sy) return t('floors.same');
+  const up = w.sy > 0;
+  return t(fromHere ? (up ? 'floors.upHere' : 'floors.downHere') : up ? 'floors.up' : 'floors.down', sci(w.lf ?? 0));
 }
 
 /** 目盛りに使う切りのいい長さ: 1, 2, 5 × 10^n */

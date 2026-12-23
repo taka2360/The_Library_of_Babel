@@ -1,4 +1,5 @@
 import { spineTitle, BookId } from '../book/text';
+import { onLangChange, t, translate, tx, type TextKey } from '../i18n';
 import { far } from '../world/far';
 import { axes, bearing, regionName, roomName } from '../world/names';
 import { hexPath, sigilSvg } from '../world/sigil';
@@ -23,9 +24,9 @@ export interface HudState extends PlanView {
 }
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
-const GAUGES = ['灯り', '霞', '湿り'];
-const KEYS: [string, string][] = [['E', '読む'], ['F', '探す'], ['M', '立体図'], ['G', '別の室へ'], ['Space', '跳ぶ'], ['R', '歩き続ける'], ['H', '表示']];
-const FINGERS: [string, string][] = [['左', '倒して歩く'], ['右', 'なぞって見回す'], ['本', '叩いて読む']];
+const GAUGES: TextKey[] = ['hud.lamps', 'hud.haze', 'hud.damp'];
+const KEYS: [string, TextKey][] = [['E', 'hud.read'], ['F', 'hud.find'], ['M', 'hud.map'], ['G', 'hud.warp'], ['Space', 'hud.jump'], ['R', 'hud.walkOn'], ['H', 'hud.display']];
+const FINGERS: [TextKey, TextKey][] = [['hud.fingerLeft', 'hud.fingerLeftText'], ['hud.fingerRight', 'hud.fingerRightText'], ['hud.fingerBook', 'hud.fingerBookText']];
 
 export class Hud {
   private el = $('hud');
@@ -49,13 +50,21 @@ export class Hud {
   private level: HudLevel = 'full';
 
   constructor() {
-    $('gauges').innerHTML = GAUGES.map((t) => `<div><span>${t}</span><i></i></div>`).join('');
+    $('gauges').innerHTML = GAUGES.map((k) => `<div><span ${tx(k)}></span><i></i></div>`).join('');
+    translate($('gauges'));
     this.bars = [...$('gauges').querySelectorAll('i')];
     this.touch(false);
+    // 札の文は、本が変わったときにしか書かないので、次のコマで書き直させる
+    onLangChange(() => { this.key = '?'; this.quiet(); });
   }
 
   /** 操作の案内を、指での操作に合わせる */
-  touch(on: boolean) { this.keys.innerHTML = (on ? FINGERS : KEYS).map(([k, t]) => `<span><kbd>${k}</kbd>${t}</span>`).join(''); }
+  touch(on: boolean) {
+    this.keys.innerHTML = (on
+      ? FINGERS.map(([k, text]) => `<span><kbd ${tx(k)}></kbd><span ${tx(text)}></span></span>`)
+      : KEYS.map(([k, text]) => `<span><kbd>${k}</kbd><span ${tx(text)}></span></span>`)).join('');
+    translate(this.keys);
+  }
 
   show(on: boolean) { this.el.classList.toggle('off', !on); }
 
@@ -80,8 +89,8 @@ export class Hud {
     this.slow = 0.25;
     s.air.forEach((v, i) => this.bars[i].style.setProperty('--v', Math.min(1, Math.max(0, v)).toFixed(2)));
     const far = s.metres < 1000 ? `${Math.round(s.metres)} m` : `${(s.metres / 1000).toFixed(1)} km`;
-    const t = `歩いた室 ${s.rooms.toLocaleString('en-US')}　${far}`;
-    if (this.tally.textContent !== t) this.tally.textContent = t;
+    const tally = t('hud.tally', s.rooms.toLocaleString('en-US'), far);
+    if (this.tally.textContent !== tally) this.tally.textContent = tally;
   }
 
   /** 視線の先の本。null なら何もない */
@@ -93,7 +102,7 @@ export class Hud {
     this.hint.classList.toggle('on', !!b);
     if (!b) return;
     this.hint.querySelector('.spine')!.textContent = spineTitle(b);
-    this.hint.querySelector('.where')!.textContent = `第 ${b.wall + 1} 壁　第 ${b.shelf + 1} 段　第 ${b.vol + 1} 巻`;
+    this.hint.querySelector('.where')!.textContent = t('book.spot', b.wall + 1, b.shelf + 1, b.vol + 1);
   }
 
   private place(q: number, r: number, z: number) {

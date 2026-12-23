@@ -1,3 +1,4 @@
+import { translate, tx } from '../i18n';
 import type { Player } from '../player/controls';
 
 // 指での操作。
@@ -27,8 +28,8 @@ const ICONS = {
   map: icon('M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9zM12 8.5l3 1.75v3.5L12 15.5l-3-1.75v-3.5z'),
   pause: icon('M8.5 6v12M15.5 6v12'),
 };
-const LABEL: Record<TouchAct, string> = { jump: '跳ぶ', read: '読む', auto: '歩き続ける', search: '本を探す', map: '立体図', pause: '一時停止' };
-const JUMP = { jump: '跳ぶ', vault: '飛び降りる', grab: 'つかまる' } as const;
+/** 跳ぶ釦の、いまの働き */
+type Jump = 'jump' | 'vault' | 'grab';
 
 interface Finger { id: number; x0: number; y0: number; x: number; y: number; t: number; moved: boolean }
 
@@ -41,7 +42,7 @@ export class TouchControls {
   private btn = {} as Record<TouchAct, HTMLButtonElement>;
   private walk: Finger | null = null;
   private eye: Finger | null = null;
-  private jump: keyof typeof JUMP | null = null;
+  private jump: Jump | null = null;
   onAct?: (a: TouchAct) => void;
   /** 画面を軽く叩いた（CSS px） */
   onTap?: (x: number, y: number) => void;
@@ -50,8 +51,9 @@ export class TouchControls {
   /** active = いま館内を歩いているか */
   constructor(private canvas: HTMLElement, private player: Player, private active: () => boolean) {
     this.el.id = 'touch';
-    const b = (a: TouchAct, text = false) => `<button data-a="${a}" aria-label="${LABEL[a]}">${ICONS[a]}${text ? `<span>${LABEL[a]}</span>` : ''}</button>`;
+    const b = (a: TouchAct, text = false) => `<button data-a="${a}" data-i18n-label="touch.${a}">${ICONS[a]}${text ? `<span ${tx(`touch.${a}`)}></span>` : ''}</button>`;
     this.el.innerHTML = `<div class="ring"><i></i></div><div class="top">${b('search')}${b('map')}${b('pause')}</div><div class="hand">${b('read', true)}${b('auto')}${b('jump', true)}</div>`;
+    translate(this.el);
     document.body.append(this.el);
     this.ring = this.el.querySelector('.ring')!; this.knob = this.el.querySelector('i')!;
     this.el.querySelectorAll('button').forEach((e) => {
@@ -124,7 +126,7 @@ export class TouchControls {
   release() { this.walk = this.eye = null; this.rest(); }
 
   /** 毎フレーム。変わったところだけ書き直す */
-  update(s: { jump: keyof typeof JUMP | null; book: boolean; auto: boolean }) {
+  update(s: { jump: Jump | null; book: boolean; auto: boolean }) {
     if (!this.on) return;
     this.btn.read.classList.toggle('show', s.book);
     this.btn.read.tabIndex = s.book ? 0 : -1;
@@ -134,8 +136,9 @@ export class TouchControls {
     j.classList.toggle('idle', !s.jump);
     if (!s.jump || s.jump === this.jump) return;
     this.jump = s.jump;
-    j.innerHTML = `${ICONS[s.jump]}<span>${JUMP[s.jump]}</span>`;
-    j.setAttribute('aria-label', JUMP[s.jump]);
+    j.innerHTML = `${ICONS[s.jump]}<span ${tx(`touch.${s.jump}`)}></span>`;
+    j.setAttribute('data-i18n-label', `touch.${s.jump}`);
+    translate(j);
     j.classList.toggle('lit', s.jump !== 'jump');
   }
 }

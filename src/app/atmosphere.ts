@@ -20,8 +20,6 @@ export interface AtmosphereParts {
 
 export class Atmosphere {
   air: Air = airHere(0, 0, 0, 0, 0);
-  /** いる室の灯りの明るさ */
-  here = 0;
   private fogLight = 1;
   /** 灯りの色（ゆっくり追いかける） */
   private tint = new THREE.Color(1, 0.74, 0.46); private tintNow = new THREE.Color();
@@ -37,7 +35,7 @@ export class Atmosphere {
 
   paint(t: number, dt: number, streamer: LibraryStreamer) {
     const { renderer, camera, uniforms: mu, player, lamps, eye, drifts, dust, post } = this.o, air = this.air;
-    const here = this.here = (lamps.level(0, 0, 0, 0) + lamps.level(0, 0, 0, 1)) / 2;
+    const here = (lamps.level(0, 0, 0, 0) + lamps.level(0, 0, 0, 1)) / 2;
     mu.uFogDensity.value = FOG.density * Math.pow(2, air.haze);
     mu.uScatter.value = FOG.scatter * air.glow;
     mu.uDesat.value = air.desat;

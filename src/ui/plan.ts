@@ -16,6 +16,20 @@ export function roomPlan(wall: number): string {
   return `<svg class="plan" viewBox="-50 -50 100 100" aria-hidden="true">${s}</svg>`;
 }
 
+/** 本の札に添える図: 五段のどれかと、その段に並ぶ 32 冊のうちの一冊。本の幅と高さは実物の比 */
+export function shelfRow(wall: number, shelf: number, vol: number): string {
+  const W = 240, H = 40, X = 26, k = W / SHELF_INNER_W;
+  let dim = '', on = '', x = X, steps = '';
+  for (let l = 0; l < SHELF_LEVELS; l++) steps += `<path class="${l === shelf ? 'e-on' : 'e-book'}" d="M0 ${H - l * 8.4 - 5}h14v4.4h-14z"/>`;
+  for (const b of BOOKS.slice(wall * 160 + shelf * 32, wall * 160 + (shelf + 1) * 32)) {
+    const w = b.size[0] * k, h = b.size[1] * 92, me = b.vol === vol, y = H - (me ? 7 : 0);
+    const box = `M${(x + 0.6).toFixed(1)} ${y}v${(-h).toFixed(1)}h${(w - 1.2).toFixed(1)}v${h.toFixed(1)}z`;
+    if (me) on = `<path class="e-on" d="${box}"/>`; else dim += box;
+    x += w;
+  }
+  return `<svg class="elev row" viewBox="-1 -1 ${X + W + 2} ${H + 4}" aria-hidden="true">${steps}<path class="e-book" d="${dim}"/><path class="e-board" d="M${X - 3} ${H + 1.4}H${X + W}"/>${on}</svg>`;
+}
+
 /** 一面の棚を正面から見た図。shelf 段・vol 巻の本に灯りがともる */
 export function shelfElevation(wall: number, shelf: number, vol: number): string {
   const W = 300, pitch = 46, H = SHELF_LEVELS * pitch, k = W / SHELF_INNER_W;

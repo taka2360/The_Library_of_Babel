@@ -113,7 +113,7 @@ export class BookDesk {
     audio.thump(0.5);
   }
 
-  /** 見つけた本の方角と遠さを、立体図と方位の帯に伝える */
+  /** 見つけた本の方角と遠さを、立体図と方位の弧に伝える */
   private aim(f: Found) {
     const w = way(this.here(), f.res.addr);
     this.o.map.target = Number.isFinite(w.ld) ? w : null;

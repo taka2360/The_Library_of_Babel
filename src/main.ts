@@ -92,6 +92,7 @@ function applySettings() {
   if (!settings.flicker) lamps.events.end();
   lamps.refresh();
   hud.setLevel(settings.hud);
+  hud.steady = !settings.headBob;
   audio.setVolume(settings.volume);
   auto.enabled = settings.quality === 'auto';
   const q: Quality = settings.quality === 'auto' ? auto.current : settings.quality;
@@ -242,8 +243,8 @@ function updateLibrary(streamer: LibraryStreamer, t: number, dt: number) {
   audio.update(ear(), walkMode ? dt : 0, { lamps, air, moving: player.still === 0, still: walkMode ? player.still : 0 });
   atmosphere.paint(t, dt, streamer);
   if (session.walking) hud.update(dt, {
-    q: player.q, r: player.r, z: player.z, floor: player.floor, x: player.pos.x, y: player.pos.y, zz: player.pos.z, yaw: player.yaw, stair: player.onStair, passing: player.leap.falling,
-    marks: marks(player, map.target), air: [atmosphere.here / 1.5, (air.haze + 1.6) / 3.6, air.damp], rooms: place.strolled, metres: player.travelled,
+    q: player.q, r: player.r, z: player.z, floor: player.floor, x: player.pos.x, y: player.pos.y, zz: player.pos.z, yaw: player.yaw, pitch: player.pitch, stair: player.onStair, passing: player.leap.falling,
+    marks: marks(player, map.target), rooms: place.strolled, metres: player.travelled,
   });
   // 狭い場所では音がこもる
   audio.setEnclosure(player.onStair ? 0.6 : Math.abs(player.pos.x) > A || Math.abs(player.pos.z) > HALL_HW + 0.5 ? 1 : 0);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { far } from '../world/far';
-import { axes, hexPath, roomName, sigil } from '../world/names';
+import { axes, roomName } from '../world/names';
+import { FINE_W, hexPath, LINE_W, sigil } from '../world/sigil';
 import { mod } from '../util/math';
 
 // ホールの道標。左右にある二つの六角形の名・紋章・方角を、真鍮の板に刻む。
@@ -95,8 +96,10 @@ export class Signposts {
     // 左右の六角形
     [0, 1].forEach((i) => {
       const cx = i ? 750 : 274, dir = i ? 1 : -1, a = axes(q, r + i, z)[0], n = roomName(q, r + i, z);
-      mark(hexPath(1), cx, 168, 66, 7, RAISED); mark(hexPath(0.9), cx, 168, 66, 2, INK);
-      mark(sigil(q, r + i, z), cx, 168, 62, 3.4, INK);
+      mark(hexPath(1), cx, 168, 77, 6, RAISED);
+      const s = sigil(q, r + i, z), size = 75;
+      mark(s.line, cx, 168, size, size * LINE_W * 1.1, INK); mark(s.fine, cx, 168, size, size * FINE_W * 1.1, INK);
+      c.save(); c.translate(cx, 168); c.scale(size, size); c.fillStyle = INK; c.fill(new Path2D(s.fill), 'evenodd'); c.restore();
       // 指し示す矢
       c.strokeStyle = INK; c.lineWidth = 5; c.lineCap = 'butt';
       const tip = cx + dir * 190, tail = cx + dir * 88;

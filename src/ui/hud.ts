@@ -1,6 +1,7 @@
 import { spineTitle, BookId } from '../book/text';
 import { far } from '../world/far';
-import { axes, bearing, hexPath, regionName, roomName, sigil } from '../world/names';
+import { axes, bearing, regionName, roomName } from '../world/names';
+import { hexPath, sigilSvg } from '../world/sigil';
 import { Compass, type Mark } from './compass';
 import { FloorPlan, type PlanView } from './floorplan';
 
@@ -103,12 +104,12 @@ export class Hud {
     this.plan.visit(q, r, z);
     const n = roomName(q, r, z), g = regionName(q, r, z);
     // 請求記号（書き方は names.ts）。中心の軸は O
-    const ax = axes(q, r, z), long = ax.reduce((a, x) => a + x.num.length, 0) > 22;
+    const ax = axes(q, r, z), size = ax.reduce((a, x) => a + x.num.length, 0);
     const cells = ax.map((a, i) => `<div${a.sign ? '' : ' class="nil"'}><b>${a.sign ? `<i>${a.en[0]}</i>${a.num}` : 'O'}</b><span>${a.sign ? a.en : ['Meridian', 'Gallery', 'Floor'][i]}${a.digits ? ` · ${a.digits.toLocaleString('en-US')} digits` : ''}</span></div>`).join('');
     const m = n.en.match(/^(Hexagon of|The)\s+(.*)$/);
     // 書き直すことで、紋章が彫られる動きも、名の現れる動きも、はじめからになる
-    this.loc.innerHTML = `<svg class="sigil" viewBox="-1.06 -1.06 2.12 2.12" aria-hidden="true"><path class="rim" pathLength="100" d="${hexPath(1)}"/><path class="rim2" d="${hexPath(0.91)}"/><path class="cut" d="${sigil(q, r, z)}"/></svg>
-      <div class="txt"><p class="zone">${g.en}</p><p class="of">${m ? m[1] : ''}</p><p class="en">${m ? m[2] : n.en}</p><p class="at">${n.at}</p><div class="ax${long ? ' long' : ''}">${cells}</div></div>`;
+    this.loc.innerHTML = `<svg class="sigil" viewBox="-1.06 -1.06 2.12 2.12" aria-hidden="true"><path class="rim" pathLength="100" d="${hexPath(1)}"/><g class="cut">${sigilSvg(q, r, z)}</g></svg>
+      <div class="txt"><p class="zone">${g.en}</p><p class="of">${m ? m[1] : ''}</p><p class="en">${m ? m[2] : n.en}</p><p class="at">${n.at}</p><div class="ax${size > 8 ? ' wide' : ''}${size > 22 ? ' long' : ''}">${cells}</div></div>`;
     this.loc.classList.add('on');
     clearTimeout(this.locTimer);
     this.locTimer = window.setTimeout(() => this.loc.classList.remove('on'), 6000);

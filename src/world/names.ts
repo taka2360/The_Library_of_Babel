@@ -1,30 +1,19 @@
 import { mod } from '../util/math';
-import { hash01, hash32 } from '../util/random';
+import { hash32 } from '../util/random';
 import { cellState, regionAt } from './anomaly';
 import { THEMES } from './anomaly/theme';
 import { far, trueRoom, type Far } from './far';
+import { OF, THING } from './words';
 
-// 室の名と紋章。どちらも室の番号だけから決まり、同じ室はいつでも同じ名・同じ紋章になる。
+// 室の名と請求記号。名は室の番号だけから決まり、同じ室はいつでも同じ名になる（紋章は sigil.ts）。
 // 主題のある室（真紅の六角形など）は、その主題を名乗る。画面の表示とホールの道標が、ここを読む。
 //
 // 場所の書き方（請求記号）は「向きの頭文字·数」を東西・南北・上下の順に並べる。中心の軸は書かない。
 //   E·XII  N·III  A·IV            1 万室より内側。ローマ数字
 //   E·48,210  N·7                 1 兆室より内側。算用数字
 //   E·4821…9417  N·1370…0052      その外。はじめと終わりの 4 桁だけ（歩くと、終わりの桁が変わっていく）
-// 桁を略した室でも、名と紋章はほかの室と同じように決まる。
+// 桁を略した室でも、名はほかの室と同じように決まる。
 
-const OF: [string, string][] = [
-  ['眠る', 'Sleeping'], ['忘れられた', 'Forgotten'], ['沈黙の', 'Silent'], ['燃え残りの', 'Smouldering'], ['欠けた', 'Broken'], ['影のない', 'Shadowless'], ['数えられぬ', 'Uncounted'], ['伏せられた', 'Veiled'],
-  ['溺れた', 'Drowned'], ['名もなき', 'Nameless'], ['青ざめた', 'Pallid'], ['遠い', 'Distant'], ['巡る', 'Circling'], ['最後の', 'Last'], ['閉ざされた', 'Sealed'], ['囁く', 'Whispering'],
-  ['逆さの', 'Inverted'], ['誤植の', 'Misprinted'], ['黄昏の', 'Twilit'], ['盲いた', 'Blind'], ['待ちわびる', 'Waiting'], ['散逸した', 'Scattered'], ['冷たい', 'Cold'], ['金箔の', 'Gilded'],
-  ['果てなき', 'Endless'], ['失われた', 'Lost'], ['さまよう', 'Wandering'], ['古びた', 'Ancient'], ['秘められた', 'Secret'], ['無言の', 'Wordless'], ['ほどけた', 'Unbound'], ['還らぬ', 'Unreturning'],
-];
-const THING: [string, string][] = [
-  ['鏡', 'Mirrors'], ['司書', 'Librarians'], ['灯', 'Lamps'], ['螺旋', 'Spirals'], ['索引', 'Indexes'], ['巡礼者', 'Pilgrims'], ['砂時計', 'Hourglasses'], ['鍵', 'Keys'],
-  ['句点', 'Full Stops'], ['余白', 'Margins'], ['羅針', 'Compasses'], ['預言', 'Prophecies'], ['写字生', 'Scribes'], ['迷宮', 'Labyrinths'], ['灰', 'Ashes'], ['母音', 'Vowels'],
-  ['梯子', 'Ladders'], ['暗号', 'Ciphers'], ['辞書', 'Dictionaries'], ['虎', 'Tigers'], ['系図', 'Genealogies'], ['反響', 'Echoes'], ['地図', 'Maps'], ['注釈', 'Footnotes'],
-  ['異端者', 'Heretics'], ['夜', 'Nights'], ['扉', 'Doors'], ['頁', 'Pages'], ['夢', 'Dreams'], ['目録', 'Catalogues'], ['弁明', 'Vindications'], ['影', 'Shadows'],
-];
 const THEME_EN: Record<string, string> = {
   crimson: 'The Crimson Hexagon', seabed: 'The Sunken Room', winter: 'The Room of Snow', study: "Someone's Study", stopped: 'The Stopped Hour', vigil: 'The Long Vigil', blank: 'The White Room', burnt: 'The Burnt Room',
   garden: 'The Room of Petals', letters: 'The Unravelling Letters', moonlit: 'The Moonlit Room', measure: 'The Measured Room', collector: "The Collector's Room", tidal: 'The Tidal Room', upside: 'The Room Upside Down', golden: 'The Golden Room',
@@ -37,7 +26,18 @@ const REGION_EN: Record<string, string> = {
   dawn: 'Before Dawn', gold: 'The Golden Stacks', jade: 'The Jade Stacks', grey: 'The Colourless', gale: 'The Path of Wind', stopped: 'The Still Air', rising: 'The Rising Dust', decay: 'The Decay', tidy: 'The Orderly Stacks',
 };
 
-// ── 固有名 ── 「Thamur Oskandel」のような二語。形容と物の名（1,024 通り）だけでは同じ名の室が多すぎるので、これを添える。
+// ── 呼び名 ── 「Hexagon of Veiled Hourglasses」のような、形容と物の名（words.ts、262,144 通り）。
+// 室に斜めの格子で番号を振る。同じ番号の室は、どの向きへも 71 室より近くには来ず、東西・南北・上下のどれか一つにまっすぐ進むあいだは、
+// すべてを使い切るまで現れない。番号の並びが名に見えないように、重なりを作らない混ぜ方でかき混ぜてから、二語にする
+const CALLS = OF.length * THING.length, STEP_R = 221325, STEP_Z = 16461;
+function callName(q: number, r: number, z: number): { ja: string; en: string } {
+  const n = mod(q + mod(r * STEP_R, CALLS) + mod(z * STEP_Z, CALLS), CALLS);
+  let a = Math.floor(n / THING.length), b = n % THING.length;
+  for (let k = 0; k < 4; k++) { a = (a + hash32(611, k, b)) % OF.length; b = (b + hash32(612, k, a)) % THING.length; }
+  return { ja: `${OF[a].ja}${THING[b].ja}の六角形`, en: `Hexagon of ${OF[a].en} ${THING[b].en}` };
+}
+
+// ── 固有名 ── 「Thamur Oskandel」のような二語。呼び名だけでは、遠くの室と同じになりうるので、これを添える。
 // 一語は 子音・母音・子音・母音・語尾 の五つを並べたもので、819,200 通り。子音と母音が交互なので、違う並びが同じ綴りになることはない。
 // 並びを変えると、すべての室の名が変わる。字は、この図書館の 22 字だけを使う（j q x z はない）
 const HEAD = 'b bl br d dr f fl gl gr h k kh kr l m n p ph pr r s sh sk st t th tr v vr w y sl'.split(' ');
@@ -69,8 +69,7 @@ export function roomName(q: number, r: number, z: number): RoomName {
   const at = properName(q, r, z);
   const theme = cellState(q, r, z).odd.find((o) => o.startsWith('theme.'));
   if (theme) { const id = theme.slice(6), n = THEMES_JA(id); if (n && THEME_EN[id]) return { ja: n, en: THEME_EN[id], at }; }
-  const a = OF[Math.floor(hash01(q, r, z, 611) * OF.length)], b = THING[Math.floor(hash01(q, r, z, 612) * THING.length)];
-  return { ja: `${a[0]}${b[0]}の六角形`, en: `Hexagon of ${a[1]} ${b[1]}`, at };
+  return { ...callName(q, r, z), at };
 }
 const THEMES_JA = (id: string) => THEMES.find((t) => t.id === id)?.name;
 
@@ -106,17 +105,3 @@ export function roman(v: number): string {
 /** 請求記号を一行で書くとき。中心なら空 */
 export const bearing = (q: number, r: number, z: number, f: Far | null = far()) => axes(q, r, z, f).filter((a) => a.sign).map((a) => `${a.en[0]}·${a.num}`).join('  ');
 export const placeLine = (q: number, r: number, z: number, f: Far | null = far()) => [fullName(roomName(q, r, z)), bearing(q, r, z, f)].filter(Boolean).join('　');
-
-// ── 紋章 ── 六角の枠の中に、六回対称で鏡映しの線を室ごとに選んで彫る
-const NODES: [number, number][] = [[0.2, 0], [0.2, 30], [0.42, 0], [0.42, 30], [0.64, 0], [0.64, 15], [0.64, 30], [0.8, 0], [0.86, 30]];
-const LINES: [number, number][] = [[0, 1], [0, 2], [1, 3], [0, 3], [1, 2], [2, 3], [2, 4], [2, 5], [3, 5], [3, 6], [2, 6], [3, 4], [4, 5], [5, 6], [4, 6], [4, 7], [5, 7], [5, 8], [6, 8], [7, 8], [4, 8], [6, 7]];
-/** 半径 1 の六角形に収まる線（SVG と Path2D のどちらでも使える） */
-export function sigil(q: number, r: number, z: number): string {
-  const h = (k: number) => hash01(q, r, z, 700 + k);
-  const chosen = LINES.map((l, i) => [h(i), l] as const).sort((a, b) => a[0] - b[0]).slice(0, 5 + Math.floor(h(40) * 3)).map((x) => x[1]);
-  const at = (n: number, k: number, m: number) => { const [d, a] = NODES[n], t = ((k * 60 + (m ? -a : a)) * Math.PI) / 180; return `${(Math.cos(t) * d).toFixed(3)} ${(Math.sin(t) * d).toFixed(3)}`; };
-  let s = '';
-  for (const [a, b] of chosen) for (let k = 0; k < 6; k++) for (let m = 0; m < 2; m++) s += `M${at(a, k, m)}L${at(b, k, m)}`;
-  return s;
-}
-export const hexPath = (d: number) => `M${[30, 90, 150, 210, 270, 330].map((a) => `${(Math.cos((a * Math.PI) / 180) * d).toFixed(3)} ${(Math.sin((a * Math.PI) / 180) * d).toFixed(3)}`).join('L')}Z`;

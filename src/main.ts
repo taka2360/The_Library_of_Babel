@@ -39,7 +39,7 @@ import { createDust } from './world/dust';
 import { LampField } from './world/lamps';
 import { A, D, H, HALL_HW, P } from './world/layout';
 import { createPropTable } from './world/props';
-import { SLOTS, type LibraryStreamer } from './world/streaming';
+import { SLOTS, VIEW_LAYER, type LibraryStreamer } from './world/streaming';
 
 // 部品を作ってつなぎ、毎フレーム動かす。ひとまとまりの仕事は app/ にある。
 
@@ -50,6 +50,7 @@ renderer.toneMapping = THREE.NoToneMapping;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0, 0, 0); // 描いていない遠くは、霧が埋める
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 220);
+camera.layers.enable(VIEW_LAYER[0]);
 const noise = createNoiseTexture();
 const gpu = gpuName(renderer);
 /** スマホやタブレットでは、画質「低」から始める */
@@ -58,7 +59,7 @@ const startQuality = matchMedia('(pointer: coarse)').matches ? 'low' : initialQu
 const lamps = new LampField(SLOTS);
 const maps = paintMaterials(renderer, startQuality === 'low' ? 512 : startQuality === 'medium' ? 1024 : 2048);
 const signposts = new Signposts();
-const shadows = new LampShadows(), mirror = new FloorMirror(), propShadows = new PropShadows();
+const shadows = new LampShadows(), mirror = new FloorMirror(VIEW_LAYER[1]), propShadows = new PropShadows();
 const materials = createLibraryMaterials(lamps, createPropTable(), noise, maps, signposts, shadows, mirror, propShadows);
 const material = materials[0]; // uniform はどの材質でも共有
 const post = new Post(renderer, scene, camera, noise, material.uniforms, mirror, propShadows);

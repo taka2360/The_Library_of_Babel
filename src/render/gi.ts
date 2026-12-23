@@ -23,17 +23,16 @@ vec3 giCoord(vec3 p) {
   return vec3((p.x - ${(X0 - STEP / 2).toFixed(4)}) / ${(STEP * NX).toFixed(4)}, clamp((p.y - ${Y0.toFixed(3)}) / ${STEP.toFixed(3)}, 0.0, ${(NY - 1).toFixed(1)}) + 0.5, (p.z - ${(Z0 - STEP / 2).toFixed(4)}) / ${(STEP * NZ).toFixed(4)});
 }
 vec3 giTap(vec3 q, int k) { return textureLod(uGI, vec3(q.x, (q.y + float(k) * ${NY}.0) / ${(NY * BLOCKS).toFixed(1)}, q.z), 0.0).rgb; }
-// 室 c の中の位置 p に届く、跳ね返った光を集める。full = 上下の階と、明るい向きまで
-void giGather(ivec3 c, int row, vec3 p, bool full) {
+// 室 c の中の位置 p に届く、跳ね返った光を集める（空気の計算では、平均の明るさだけを fog.ts で集める）
+void giGather(ivec3 c, int row, vec3 p) {
   vec3 q = giCoord(p);
   ivec3 side = p.x > ${(A + 2).toFixed(2)} && p.z > 1.95 ? ivec3(0, 0, 1) : ivec3(-1, 0, 0);
   giL0 = vec3(0.0); giL1 = vec3(0.0);
   for (int s = 0; s < 6; s++) {
-    if (s > 3 && !full) break;
     int i = s < 2 ? row : cellIndex(c + (s == 2 ? ivec3(1, 0, 0) : s == 3 ? side : s == 4 ? ivec3(0, 1, 0) : ivec3(0, -1, 0)));
     vec3 e = s < 2 ? lightRow(i, s).rgb : 0.5 * (lightRow(i, 0).rgb + lightRow(i, 1).rgb);
     giL0 += e * giTap(q, s * 2);
-    if (full) giL1 += dot(e, vec3(0.2126, 0.7152, 0.0722)) * giTap(q, s * 2 + 1);
+    giL1 += dot(e, vec3(0.2126, 0.7152, 0.0722)) * giTap(q, s * 2 + 1);
   }
   giL0 *= uGIPower; giL1 *= uGIPower * 1.29; // 1.29 = 灯りの明るさの単位（0.775）をそろえる
 }

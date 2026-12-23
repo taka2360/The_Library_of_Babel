@@ -51,22 +51,24 @@ void main() {
     bool inPassage = p.z > HHW + 0.005 && p.x > A_ + 2.0;
     bool inHall = !inPassage && p.x > A_ - 0.01;
     vec3 dd = vec3(0.0), sp = vec3(0.0), bb = vec3(0.0);
-    // 照らしうるランプを 1 つのループで回す。1 灯ずつ書き並べると遮蔽判定が灯の数だけ展開され、
+    // この場所に光の届きうるランプだけを（reach.ts）、1 つのループで回す。1 灯ずつ書き並べると遮蔽判定が灯の数だけ展開され、
     // Direct3D でのコンパイルが何十秒もかかる
-#ifdef PLAIN
-    int k0 = inPassage ? 25 : inHall ? 17 : 0, k1 = inPassage ? 33 : inHall ? 21 : 14;
-#else
-    int k0 = inPassage ? 25 : inHall ? 17 : 0;
-    int k1 = inPassage ? ((vFlags & ${FLAG.PASS_GLOW}) != 0 ? 35 : 33) : inHall ? ((vFlags & ${FLAG.HALL_GLOW}) != 0 ? 25 : 21) : ((vFlags & ${FLAG.ROOM_GLOW}) != 0 ? 17 : 14);
+    uint lit = lampReach(p).x & (inPassage ? IN_PASS : inHall ? IN_HALL : IN_ROOM);
+#ifndef PLAIN
+    if ((vFlags & (inPassage ? ${FLAG.PASS_GLOW} : inHall ? ${FLAG.HALL_GLOW} : ${FLAG.ROOM_GLOW})) != 0) lit |= inPassage ? GLOW_PASS : inHall ? GLOW_HALL : GLOW_ROOM;
 #endif
     bool close = dist < 13.0;
-    for (int k = k0; k < k1; k++) addLight(p, gn, s.n, V, SRC[k], close && SRC[k].w < 2 && (SRC[k].x | SRC[k].y | SRC[k].z) == 0, s.rough, s.f0, dd, sp, bb);
+    for (int i = 0; i < SOURCES; i++) {
+      if (lit == 0u) break;
+      int k = lowest(lit); lit &= lit - 1u;
+      addLight(p, gn, s.n, V, SRC[k], close && k < 2, s.rough, s.f0, dd, sp, bb);
+    }
     float ao = clamp(vAO.x, 0.0, 1.0); // 縁の画素では補間がわずかに 0 を割る
     if (inHall) ao *= mix(1.0, 0.25, smoothstep(0.2, 1.1, abs(p.z) - HHW)); // 半開きの扉の奥は、ほとんど見えない
     vec3 bent = vAO.yzw * 2.0 - 1.0; // いちばん開けている向き。跳ね返った光は、そちらから届く
     bent = dot(bent, bent) > 2.0 ? gn : normalize(bent + gn * 0.02);
     vec3 albedo = s.albedo;
-    giGather(vCI, vRow, p + gn * 0.09 + bent * 0.07, true);
+    giGather(vCI, vRow, p + gn * 0.09 + bent * 0.07);
     { float lift = inPassage ? 10.0 : inHall ? 8.5 : 1.0; giL0 *= lift; giL1 *= lift; } // ホールと通路の奥まで、光がにじむ
     vec3 indirect = (giDiffuse(normalize(mix(s.n, bent + (s.n - gn), 0.7 * (1.0 - ao)))) * 0.8 * uGIGain + giL0 * (0.32 * uGIGain) + bb * 0.16 + ownAmb * 1.3) * ao;
     sp = sp * (9.0 / (9.0 + max(sp.r, max(sp.g, sp.b)))); // 金具の一点だけが、目を射るほど光らないように

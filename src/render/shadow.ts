@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { P, H, lampPositions } from '../world/layout';
 import { M } from '../world/geo';
+import { bakeReach } from './reach';
 
 // ランプの影。全室が同じ造りで、灯りは動かないので、室の 2 つのランプから見た四方八方の奥行きを
 // 起動時に一度だけ描いておけば、どの室のどのランプの影にも使い回せる（隣の室・上下の階へ漏れる光の影も含めて）。
@@ -12,8 +13,9 @@ const COLS = 4, ROWS = 3;
 
 export const SHADOW_GLSL = /* glsl */ `
 uniform highp sampler2DShadow uShadow; // 奥行きの比較
-uniform highp sampler2D uBlock;        // 遮るものまでの距離（m）
-uniform vec4 uShadowQ;                 // 1 画素の大きさ（視野の単位）, 本数（自室の灯り）, 本数（よその灯り）, 遮るものを探すか
+uniform highp sampler2D uBlock;        // 遮るものまでの距離（m）。探す範囲は広いので、間引いた小さな絵で足りる（細かい絵を飛び飛びに読むと、とても遅い）
+uniform vec2 uThin;                    // uBlock の 1 画素の大きさ（視野の単位）と、その中で読んだ位置
+uniform vec4 uShadowQ;                 // 1 画素の大きさ（視野の単位）, 本数（自室の灯り）, 本数（よその灯り）, 遮るものを探す本数（0 = 探さない）
 uniform float uGrain;                  // 画素ごとの散らし方を、毎フレーム変える（TAA がならす）
 const float LAMP_R = 0.075;
 float grain(vec2 px) { return fract(52.9829189 * fract(dot(px + 5.588238 * uGrain, vec2(0.06711056, 0.00583715)))); }
@@ -40,19 +42,29 @@ float lampShadow(vec3 d, vec3 n, int lamp, bool own, float turn) {
   float w = 0.014;
   if (own && uShadowQ.w > 0.5) {
     float sr = clamp(LAMP_R * (3.4 - 1.0 / m), 0.006, 0.17), sum = 0.0, cnt = 0.0;
-    for (int i = 0; i < 8; i++) {
-      vec2 o = disc(i, 8.0, turn) * sr;
-      float b = textureLod(uBlock, (tile + clamp(q + o, -lim, lim) * K) * INV, 0.0).r;
+    int F = int(uShadowQ.w);
+    for (int i = 0; i < F; i++) {
+      // 間引いた絵の、実際に読む画素の位置に合わせてから、面の奥行きと比べる（ずれたまま比べると、浅い角度の影の縁が波打つ）
+      vec2 at = floor((clamp(q + disc(i, uShadowQ.w, turn) * sr, -lim, lim) + ${PAD.toFixed(3)}) / uThin.x), o = at * uThin.x + uThin.y - ${PAD.toFixed(3)} - q;
+      float b = texelFetch(uBlock, ivec2((tile - 0.5) * ${(2 * PAD).toFixed(3)} / uThin.x + at + 0.5), 0).r;
       if (b < m * PLANE(o) - eps - 0.012) { sum += b; cnt += 1.0; }
     }
     if (cnt < 0.5) return 1.0;
     w = LAMP_R * (cnt / sum - 1.0 / m);
   }
   w = clamp(w, uShadowQ.x * 1.1, 0.17);
+#ifdef AIR
+  int N = 1;
+#else
   int N = int(own ? uShadowQ.y : uShadowQ.z);
+#endif
   float v = 0.0;
   for (int i = 0; i < N; i++) {
+#ifdef AIR
+    vec2 o = disc(i, 1.0, turn) * w;
+#else
     vec2 o = N > 1 ? disc(i, float(N), turn + 1.7) * w : vec2(0.0);
+#endif
     float z = max(m * PLANE(o) - eps, 0.11);
     v += textureLod(uShadow, vec3((tile + clamp(q + o, -lim, lim) * K) * INV, ZA - ZB / z), 0.0);
   }
@@ -60,10 +72,26 @@ float lampShadow(vec3 d, vec3 n, int lamp, bool own, float turn) {
 }
 `;
 
+/** 距離の絵を、縦横 k 画素おきに間引く。混ぜると、縁に、ありもしない中ほどの距離ができてしまう */
+const THIN = 4;
+function thin(renderer: THREE.WebGLRenderer, src: THREE.Texture, k: number, w: number, h: number) {
+  const rt = new THREE.WebGLRenderTarget(w / k, h / k, { format: THREE.RedFormat, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false });
+  const mat = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, blending: THREE.NoBlending, uniforms: { tSrc: { value: src } },
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 1.0, 1.0); }',
+    fragmentShader: `precision highp float; uniform highp sampler2D tSrc; layout(location = 0) out vec4 oC; void main() { oC = texelFetch(tSrc, ivec2(gl_FragCoord.xy) * ${k} + ${k >> 1}, 0); }`,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat), scene = new THREE.Scene().add(quad), old = renderer.getRenderTarget();
+  quad.frustumCulled = false;
+  renderer.setRenderTarget(rt); renderer.render(scene, new THREE.Camera()); renderer.setRenderTarget(old);
+  mat.dispose(); quad.geometry.dispose();
+  return rt.texture;
+}
+
 export class LampShadows {
-  readonly uniforms: Record<'uShadow' | 'uBlock' | 'uShadowQ' | 'uGrain', THREE.IUniform>;
+  readonly uniforms: Record<'uShadow' | 'uBlock' | 'uThin' | 'uShadowQ' | 'uGrain' | 'uReach' | 'uReachN', THREE.IUniform>;
   constructor() {
-    this.uniforms = { uShadow: { value: null }, uBlock: { value: null }, uShadowQ: { value: new THREE.Vector4(0.002, 12, 4, 1) }, uGrain: { value: 0 } };
+    this.uniforms = { uShadow: { value: null }, uBlock: { value: null }, uThin: { value: new THREE.Vector2(1, 0) }, uShadowQ: { value: new THREE.Vector4(0.002, 12, 4, 8) }, uGrain: { value: 0 }, uReach: { value: null }, uReachN: { value: new THREE.Vector4() } };
   }
 
   /** near = いる室の形、far = まわりの室の形。size = 1 面の画素数 */
@@ -107,7 +135,8 @@ export class LampShadows {
     }));
     renderer.setRenderTarget(old); renderer.autoClear = auto; renderer.setClearColor(clear, alpha);
     mat.dispose(); a.dispose(); b.dispose();
-    this.uniforms.uShadow.value = depth; this.uniforms.uBlock.value = rt.texture;
-    this.uniforms.uShadowQ.value.x = (2 * PAD) / size;
+    const texel = this.uniforms.uShadowQ.value.x = (2 * PAD) / size, k = size > 512 ? THIN : 1;
+    this.uniforms.uShadow.value = depth; this.uniforms.uBlock.value = thin(renderer, rt.texture, k, w, h); this.uniforms.uThin.value.set(texel * k, texel * ((k >> 1) + 0.5));
+    bakeReach(renderer, rt.texture, { size, cols: COLS, rows: ROWS, pad: PAD, step: size > 512 ? 0.1 : 0.2, lamps: lampPositions() }, this.uniforms);
   }
 }

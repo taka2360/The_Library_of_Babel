@@ -246,18 +246,27 @@ function openingSide(g: Geo, phi: number, lod: 0 | 1) {
 
 // ───────────────────────── ホール・階段・横通路 ─────────────────────────
 
+/** 寝室とトイレの扉の敷居の奥行き。扉は壁より奥まって付くので、その手前から扉の裏まで床を延ばす（延ばさないと、足もとの溝から下の階が見える） */
+const SILL = 0.15;
+export function sills(g: Geo) {
+  const { x0, x1 } = BED_DOOR;
+  for (const s of [1, -1]) g.quad(v(x0, 0, s * HALL_HW), v(x1, 0, s * HALL_HW), v(x1, 0, s * (HALL_HW + SILL)), v(x0, 0, s * (HALL_HW + SILL)), v(0, 1, 0), M.FLOOR);
+}
+
+/** ホールの床と天井の外周。t（0〜2π）を 8 等分した所に、辺の中ほどと角が必ず来る（角を外すと、床が三角に欠けて、下の階が見える） */
+export function hallRim(t: number): [number, number] {
+  const hx = (HALL_X1 - HALL_X0) / 2, k = Math.floor(t / (Math.PI / 4) + 1e-9), f = t / (Math.PI / 4) - k, turn = (i: number) => (i >> 1) * (Math.PI / 2) + (i & 1 ? (i & 2 ? Math.PI / 2 - Math.atan2(HALL_HW, hx) : Math.atan2(HALL_HW, hx)) : 0);
+  const a = turn(k) + (turn(k + 1) - turn(k)) * f, c = Math.cos(a), s = Math.sin(a), r = Math.min(hx / Math.max(Math.abs(c), 1e-6), HALL_HW / Math.max(Math.abs(s), 1e-6));
+  return [STAIR_X + c * r, STAIR_Z + s * r];
+}
+
 function hall(g: Geo, lod: 0 | 1, isMirror: boolean) {
   const cx = STAIR_X, cz = STAIR_Z;
-  const hx = (HALL_X1 - HALL_X0) / 2;
-  const rect = (t: number): [number, number] => {
-    const c = Math.cos(t), s = Math.sin(t);
-    const r = Math.min(hx / Math.max(Math.abs(c), 1e-6), HALL_HW / Math.max(Math.abs(s), 1e-6));
-    return [cx + c * r, cz + s * r];
-  };
   const circ = (t: number): [number, number] => [cx + Math.cos(t) * STAIR_R, cz + Math.sin(t) * STAIR_R];
   const st = lod === 0 ? 64 : 16;
-  g.radialFill(circ, rect, st, lod === 0 ? 5 : 1, 0, true, M.FLOOR);
-  g.radialFill(circ, rect, st, lod === 0 ? 3 : 1, CEIL, false, M.CEILING);
+  g.radialFill(circ, hallRim, st, lod === 0 ? 5 : 1, 0, true, M.FLOOR);
+  sills(g);
+  g.radialFill(circ, hallRim, st, lod === 0 ? 3 : 1, CEIL, false, M.CEILING);
   // 階段の吹き抜けの縁（スラブ内）
   for (let i = 0; i < st; i++) {
     const a0 = (i / st) * Math.PI * 2, a1 = ((i + 1) / st) * Math.PI * 2, am = (a0 + a1) / 2;
@@ -450,7 +459,8 @@ export function buildExtras(): THREE.BufferGeometry {
   for (const side of [1, -1]) {
     const z0 = side * (HALL_HW + 0.02), z1 = side * (HALL_HW + depth);
     g.curVar = variant(side === 1 ? PART_OF.BED_ROOM : PART_OF.WC_ROOM);
-    g.quad(v(x0, 0, z0), v(x1, 0, z0), v(x1, 0, z1), v(x0, 0, z1), v(0, 1, 0), M.FLOOR);
+    const sill = side * (HALL_HW + SILL); // 床は、敷居の終わりから張る
+    g.quad(v(x0, 0, sill), v(x1, 0, sill), v(x1, 0, z1), v(x0, 0, z1), v(0, 1, 0), M.FLOOR);
     g.quad(v(x0, h, z0), v(x1, h, z0), v(x1, h, z1), v(x0, h, z1), v(0, -1, 0), M.CEILING);
     g.quad(v(x0, 0, z0), v(x0, 0, z1), v(x0, h, z1), v(x0, h, z0), v(1, 0, 0), M.PLASTER);
     g.quad(v(x1, 0, z0), v(x1, 0, z1), v(x1, h, z1), v(x1, h, z0), v(-1, 0, 0), M.PLASTER);

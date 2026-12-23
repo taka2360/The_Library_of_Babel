@@ -4,6 +4,7 @@ import { MAX_SCATTER, PARTS } from '../render/libraryMaterial';
 import { cellState, cellObstacles, propsOf, revisit, REVISIT_SEC, CellState } from './anomaly';
 import { FULL, type LampField } from './lamps';
 import { PropField, PropRoom, splitParts } from './props';
+import { Sight } from './sight';
 
 // プレイヤーの基準セルのまわりに、3 段階の詳細度のセルをインスタンス描画で並べる。
 //   至近: 繰形や面取りまで作り込んだ形（cellFine.ts）。画質「低」では使わない
@@ -14,6 +15,10 @@ interface Slot { dr: number; dq: number; dz: number; lod: 0 | 1 | 2; /** 至近�
 const SHAFT_FAR = 48;
 /** 形状の種類の数 */
 const LAYERS = 5;
+/** 描く目: 0 = 本描画、1 = 床への映り込み。見える室が違うので、並びを別に持つ。three の Layers の番号は、小物の影（1）と重ならないようにする */
+const VIEWS = 2;
+/** 本描画だけ・映り込みだけに現れる建物の、Layers の番号（小物や埃は、どちらにも写る 0 のまま） */
+export const VIEW_LAYER = [3, 2] as const;
 
 function layoutSlots(): Slot[] {
   const map = new Map<string, Slot>();
@@ -42,6 +47,7 @@ function layoutSlots(): Slot[] {
   return [...map.values()];
 }
 
+const slotKey = (dr: number, dq: number, dz: number) => ((dr + 64) * 256 + dq + 64) * 256 + dz + 64;
 /** 描く室の一覧（基準の室からのずれ） */
 export const SLOTS = layoutSlots();
 
@@ -52,7 +58,7 @@ export class LibraryStreamer {
   /** 描画するメッシュ（深度の前処理パス用と本描画用） */
   meshes: THREE.Mesh[] = [];
   /** 詳細度ごとの形状（全体と、材質の組ごと。頂点とインスタンス属性は共有） */
-  private geos: { all: THREE.InstancedBufferGeometry[]; meshes: THREE.Mesh[]; parts: THREE.BufferAttribute[] }[] = [];
+  private geos: { all: THREE.InstancedBufferGeometry[]; meshes: THREE.Mesh[] }[] = [];
   /** 室ごとのインスタンス属性: aCell = 位置と乱数、aState = 灯りと見た目の表の列・扉と階段の様子・室の印（lamps.ts の FLAG） */
   private attrs: { cell: THREE.InstancedBufferAttribute; state: THREE.InstancedBufferAttribute }[] = [];
   /** 小物 */
@@ -70,7 +76,14 @@ export class LibraryStreamer {
   private projView = new THREE.Matrix4();
   private box = new THREE.Box3();
   private off = new THREE.Vector3();
-  private visible = new Uint8Array(this.slots.length);
+  /** 目ごとの、描く室（1 = 描く） */
+  private visible = Array.from({ length: VIEWS }, () => new Uint8Array(this.slots.length));
+  private sighted = Array.from({ length: VIEWS }, () => new Uint8Array(this.slots.length));
+  private sight = new Sight(this.slots);
+  /** 基準の室からのずれ → slots の番号 + 1 */
+  private slotAt = new Map(this.slots.map((s, i) => [slotKey(s.dr, s.dq, s.dz), i]));
+  /** 小物を並べたときの、室の並びと目の位置 */
+  private placed = { key: '', x: 0, z: 0 };
   private dirty = true;
 
   /** 至近の形を使うか */
@@ -80,8 +93,9 @@ export class LibraryStreamer {
   /** geos = 詳細度 0-2 の形状と、扉の奥（扉に異変のある室だけに描く）と、至近の形。materials は createLibraryMaterials の並び */
   constructor(geos: THREE.BufferGeometry[], materials: THREE.ShaderMaterial[], depthMaterial: THREE.ShaderMaterial, readonly lamps: LampField) {
     this.props = new PropField(materials, depthMaterial, materials[0].uniforms.uProps.value);
+    const parts = geos.map(splitParts);
     // 並び: 0-2 = 異変のある室、3 = 扉の奥、4 = 至近、5-9 = 同じ並びの、異変のない室（軽いほうのシェーダーで描く。8 は使わない）
-    [...geos, ...geos].forEach((g, layer) => {
+    for (let view = 0; view < VIEWS; view++) [...geos, ...geos].forEach((g, layer) => {
       const ig = new THREE.InstancedBufferGeometry();
       ig.index = g.index;
       for (const name in g.attributes) ig.setAttribute(name, g.attributes[name]);
@@ -99,13 +113,14 @@ export class LibraryStreamer {
         m.renderOrder = order;
         m.frustumCulled = false;
         m.matrixAutoUpdate = false;
+        m.layers.set(VIEW_LAYER[view]);
         this.meshes.push(m); meshes.push(m);
       };
       // 同じ形状を 2 回描く: 先に全体の深度だけ（renderOrder -1）、次に色を材質の組ごとに LEQUAL で。
       // 1 つのメッシュに材質の配列を渡すと、n8ao が透明物とみなして全体をもう一度描いてしまう
-      const all = [ig], meshes: THREE.Mesh[] = [], parts = this.geos[layer - LAYERS]?.parts ?? splitParts(g);
+      const all = [ig], meshes: THREE.Mesh[] = [];
       add(ig, depthMaterial, -1);
-      parts.forEach((index, part) => {
+      parts[layer % LAYERS].forEach((index, part) => {
         if (!index.count) return;
         const pg = new THREE.InstancedBufferGeometry();
         pg.index = index;
@@ -114,7 +129,7 @@ export class LibraryStreamer {
         add(pg, materials[layer >= LAYERS ? part + PARTS : part], 0);
         all.push(pg);
       });
-      this.geos.push({ all, meshes, parts });
+      this.geos.push({ all, meshes });
       this.attrs.push(attr);
     });
   }
@@ -138,22 +153,27 @@ export class LibraryStreamer {
       for (const [x, y, rad] of cellObstacles(cellState(q + dq, r + dr, z))) list.push([x + dr * P, y + dq * D, rad]);
     }
     this.onObstacles?.(list);
-    this.dirty = true;
+    this.dirty = this.props.fresh = true;
   }
 
-  /** 視錐台に入るセルだけをインスタンスとして並べる（見えないセルの頂点処理を省く） */
+  /** 画面に入り、開口を通して見通せる室だけをインスタンスとして並べる（壁や床の向こうの、見えない室の処理を省く） */
   cull(camera: THREE.Camera, time: number, mirror: THREE.Camera | null) {
     camera.updateMatrixWorld();
     this.projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.projView);
-    if (mirror) this.below.setFromProjectionMatrix(this.projView.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse));
+    const look = (view: number, mirrored: boolean) => {
+      const s = this.sighted[view].fill(0);
+      this.sight.look(camera.position, this.projView, mirrored, (dr, dq, dz) => { const i = this.slotAt.get(slotKey(dr, dq, dz)); if (i !== undefined) s[i] = 1; });
+    };
+    look(0, false);
+    if (mirror) { this.below.setFromProjectionMatrix(this.projView.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse)); look(1, true); }
     const { q, r, z } = this.base;
     this.seen.set(this.key, time);
     let changed = false, altered = false;
     this.slots.forEach((s, i) => {
       this.off.set(s.dr * P, s.dz * H, s.dq * D);
       this.box.copy(CELL_BOX).translate(this.off);
-      const v = this.frustum.intersectsBox(this.box) || (mirror && s.dz >= 0 && this.below.intersectsBox(this.box)) ? 1 : 0; // 床に映る室も描く
+      const a = this.frustum.intersectsBox(this.box), b = !!mirror && this.below.intersectsBox(this.box), v = a || (b && s.dz >= 0); // b = 床に映る
       if (s.dz === 0 && this.seen.size > 1) {
         // 通った室がしばらくぶりに視界へ戻ってくる瞬間に、ときどき小物が変わっている
         const k = `${q + s.dq},${r + s.dr},${z}`, last = this.seen.get(k);
@@ -162,28 +182,35 @@ export class LibraryStreamer {
           if (v) this.seen.set(k, time);
         }
       }
-      if (v !== this.visible[i]) { this.visible[i] = v; changed = true; }
+      [a, b].forEach((on, view) => { const w = on && this.sighted[view][i] ? 1 : 0; if (w !== this.visible[view][i]) { this.visible[view][i] = w; changed = true; } });
     });
     if (this.seen.size > 4000) this.seen.clear();
     if (altered) this.refresh();
     if (!changed && !this.dirty) return;
-    this.dirty = false;
-    const counts = this.attrs.map(() => 0), rooms: PropRoom[] = [];
+    const counts = this.attrs.map(() => 0), rooms: PropRoom[] = [], cam = camera.position, was = this.placed; let key = '';
     this.slots.forEach((s, i) => {
-      if (!this.visible[i]) return;
+      const main = this.visible[0][i], below = this.visible[1][i];
+      // 小物は、換気孔で上下の階へはみ出すものと、いる室と両隣の影（render/propShadow.ts）のために、少し広めに残す
+      const near = s.dq === 0 && (s.dz === 0 ? Math.abs(s.dr) <= 1 : s.dr === 0 && Math.abs(s.dz) <= 2);
+      if (!main && !below && !near) return;
       const st = this.states[i];
       const index = this.lamps.indexOf(s.dr, s.dz, s.dq), flags = this.lamps.flags(s.dr, s.dq, s.dz);
-      const put = (layer: number) => {
-        const a = this.attrs[layer], n = counts[layer]++;
+      const put = (view: number, kind: number) => {
+        const layer = view * LAYERS * 2 + kind, a = this.attrs[layer], n = counts[layer]++;
         a.cell.setXYZW(n, s.dr * P, s.dz * H, s.dq * D, st.seed);
         a.state.setXYZW(n, index, st.doors + st.missing * 16, flags, 0);
       };
       const level = s.hero && this.hero ? 4 : s.lod;
-      put(flags & FULL ? level : LAYERS + level);
-      if (s.lod < 2 && st.doors) put(3);
+      for (let view = 0; view < VIEWS; view++) {
+        if (!(view ? below : main)) continue;
+        put(view, flags & FULL ? level : LAYERS + level);
+        if (s.lod < 2 && st.doors) put(view, 3);
+      }
+      if (st.props.length) key += `${i},`;
       if (st.props.length) rooms.push({ x: s.dr * P, y: s.dz * H, z: s.dq * D, seed: st.seed, index, flags, props: propsOf(st) });
     });
-    this.props.fill(rooms, camera.position.x, camera.position.z);
+    if (this.dirty || key !== was.key || Math.hypot(cam.x - was.x, cam.z - was.z) > 1.5) { this.props.fill(rooms, cam.x, cam.z); this.placed = { key, x: cam.x, z: cam.z }; }
+    this.dirty = false;
     this.attrs.forEach((a, layer) => {
       a.cell.needsUpdate = a.state.needsUpdate = true;
       for (const g of this.geos[layer].all) g.instanceCount = counts[layer];

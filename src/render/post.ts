@@ -86,12 +86,12 @@ export class Post {
     this.fog.simple = q === 'low';
     this.grade.uniforms.get('uGain')!.value = BRIGHTNESS * (q === 'low' ? 0.94 : 1); // 低画質は隅の陰を足さないぶん、明るく出る
     this.propShadows.resize({ low: 0, medium: 256, high: 448, ultra: 640 }[q]);
-    this.mirror.scale = q === 'ultra' ? 0.75 : q === 'high' ? 0.5 : 0;
-    this.mirror.uniforms.uMirrorQ.value.z = q === 'ultra' ? 10 : 6;
+    this.mirror.scale = q === 'ultra' ? 1 : q === 'high' ? 0.75 : 0;
+    this.mirror.uniforms.uMirrorQ.value.z = q === 'ultra' ? 12 : 8;
     this.fog.u.uSteps.value = q === 'medium' ? 12 : q === 'high' ? 18 : 26;
-    // 影: 本数（自室の灯り・よその灯り）と、半影の幅を求めるか
+    // 影: 本数（自室の灯り・よその灯り）と、半影の幅を求めるために遮るものを探す本数
     const k = this.fog.u.uShadowQ.value as THREE.Vector4;
-    k.y = { low: 1, medium: 6, high: 12, ultra: 20 }[q]; k.z = { low: 1, medium: 2, high: 4, ultra: 6 }[q]; k.w = q === 'low' ? 0 : 1;
+    k.y = { low: 1, medium: 6, high: 12, ultra: 20 }[q]; k.z = { low: 1, medium: 2, high: 4, ultra: 6 }[q]; k.w = { low: 0, medium: 8, high: 16, ultra: 24 }[q];
     this.updateScreenPass();
     this.resize();
   }

@@ -1,6 +1,7 @@
 import { LAMP_GLSL } from '../../world/lamps';
 import { GI_GLSL } from '../gi';
 import { SHADOW_GLSL } from '../shadow';
+import { REACH_GLSL } from '../reach';
 import { MIRROR_GLSL } from '../mirror';
 import { PROP_SHADOW_GLSL } from '../propShadow';
 import { defs } from './defs.glsl';
@@ -11,6 +12,7 @@ export const common = /* glsl */ `
 ${defs}
 ${LAMP_GLSL}
 ${SHADOW_GLSL}
+${REACH_GLSL}
 ${GI_GLSL}
 ${PROP_SHADOW_GLSL}
 #if PART == 1

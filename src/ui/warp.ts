@@ -1,4 +1,5 @@
-import { bearing, hexPath, roomName, sigil } from '../world/names';
+import { bearing, roomName } from '../world/names';
+import { hexPath, sigilSvg } from '../world/sigil';
 import { locate, parseAddress, parseAxis, type AxisKey, type Far, type Room, type TrueRoom } from '../world/far';
 import { Emblem } from './emblem';
 
@@ -114,7 +115,7 @@ export class WarpUI {
     if (!this.dest) { out.innerHTML = ''; return; }
     const { room: { q, r, z }, far } = this.dest;
     const n = roomName(q, r, z);
-    out.innerHTML = `<svg viewBox="-1.06 -1.06 2.12 2.12" aria-hidden="true"><path class="rim" d="${hexPath(1)}"/><path class="rim2" d="${hexPath(0.91)}"/><path class="cut" d="${sigil(q, r, z)}"/></svg>
+    out.innerHTML = `<svg viewBox="-1.06 -1.06 2.12 2.12" aria-hidden="true"><path class="rim" d="${hexPath(1)}"/>${sigilSvg(q, r, z)}</svg>
       <p class="en">${n.en}</p><p class="at">${n.at}</p><p class="mark">${bearing(q, r, z, far) || 'O'}</p>`;
   }
 }

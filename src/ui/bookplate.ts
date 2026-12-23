@@ -1,7 +1,8 @@
 import { type BookId, spineTitle } from '../book/text';
 import { SHELF_WALLS } from '../world/layout';
 import { hash01 } from '../util/random';
-import { bearing, fullName, hexPath, roman, roomName, sigil, type RoomName } from '../world/names';
+import { bearing, fullName, roman, roomName, type RoomName } from '../world/names';
+import { hexPath, sigilSvg } from '../world/sigil';
 
 // 見返しに貼る蔵書票。換気孔を真上から覗いた銅版画の底に、その本のある室の紋章を刻む。
 // 赤く刷った棚が、本の差してあった壁。巻末の見返しには FINIS の小札だけを貼る。
@@ -21,7 +22,7 @@ function engraving(b: BookId): string {
   const at = (deg: number, r: number) => [Math.cos((deg * Math.PI) / 180) * r, Math.sin((deg * Math.PI) / 180) * r];
   const lit = Math.round((SHELF_WALLS[b.wall] * 180) / Math.PI);
   let thin = '', rings = '', red = '', hatch = '';
-  const R = [118, 90, 70, 55.5, 45];
+  const R = [118, 96, 79, 66];
   for (let k = 0; k < R.length - 1; k++) {
     const r = R[k], r1 = R[k + 1], gap = r - r1;
     rings += `<path d="${hexPath(1)}" transform="scale(${r})" stroke-width="${f(k ? 1 : 2)}" vector-effect="non-scaling-stroke"/>`;
@@ -42,7 +43,7 @@ function engraving(b: BookId): string {
     }
   }
   return `<g fill="none" stroke="currentColor"><g>${rings}</g><path d="${thin}" stroke-width=".8"/><path d="${hatch}" stroke-width=".85"/><path class="red" d="${red}" stroke-width="1.7"/>
-    <path d="${hexPath(1)}" transform="scale(45)" class="heart" stroke-width="1.6" vector-effect="non-scaling-stroke"/><path d="${sigil(b.q, b.r, b.z)}" transform="scale(41)" stroke-width="1.5" stroke-linecap="round" vector-effect="non-scaling-stroke"/></g>`;
+    <path d="${hexPath(1)}" transform="scale(66)" class="heart" stroke-width="1.6" vector-effect="non-scaling-stroke"/><g transform="scale(65)">${sigilSvg(b.q, b.r, b.z)}</g></g>`;
 }
 
 const W = 400, H = 560;

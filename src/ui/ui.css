@@ -93,10 +93,9 @@ canvas#gl.free { cursor: none; }
 #loc.on { opacity: 1; transition-duration: .3s; }
 #loc::before { content: ""; position: absolute; z-index: -1; inset: -3rem -6rem -3rem -4rem; background: radial-gradient(closest-side, rgba(5, 3, 2, .74), rgba(5, 3, 2, .4) 62%, transparent); }
 #loc p { margin: 0; white-space: nowrap; }
-#loc .sigil { flex: none; width: 7.6rem; height: 7.6rem; overflow: visible; fill: none; stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(244, 196, 110, .35)); }
-#loc .rim { stroke: var(--glow); stroke-width: .034; fill: rgba(9, 6, 3, .66); stroke-dasharray: 100; animation: loc-cut 1.2s var(--out) both; }
-#loc .rim2 { stroke: var(--line2); stroke-width: .012; }
-#loc .cut { stroke: var(--glow); stroke-width: .026; animation: loc-turn 1.8s var(--out) both .1s; }
+#loc .sigil { flex: none; width: 11.6rem; height: 11.6rem; color: var(--glow); overflow: visible; fill: none; filter: drop-shadow(0 0 9px rgba(244, 196, 110, .22)); }
+#loc .rim { stroke: var(--glow); stroke-width: .034; fill: rgba(9, 6, 3, .8); stroke-dasharray: 100; animation: loc-cut 1.2s var(--out) both; }
+#loc .cut { animation: loc-turn 1.8s var(--out) both .1s; }
 #loc .txt { font-family: "Palatino Linotype", Palatino, "Book Antiqua", "Times New Roman", serif; }
 #loc .zone { font-size: .8125rem; letter-spacing: .2em; text-transform: uppercase; color: var(--brass); animation: loc-in .8s var(--out) both .1s; }
 #loc .of { margin-top: .55rem; font-size: 1rem; line-height: 1.2; font-style: italic; letter-spacing: .06em; color: var(--ink); animation: loc-in 1s var(--out) both .2s; }
@@ -151,9 +150,9 @@ canvas#gl.free { cursor: none; }
 
 #hud[data-level=light] #chart, #hud[data-level=off] :is(#chart, #compass, #loc, #zone, #keys) { display: none; }
 #hud[data-level=light] #loc:not(.on) { opacity: 0; }
-@media (max-width: 1100px) { #keys { bottom: auto; top: 7.6rem; } }
-html:not(.touch) #hud:has(#loc .ax.long) #keys { bottom: auto; top: 7.6rem; } /* 長い請求記号が、下の中央まで伸びるので */
-@media (max-width: 860px) { #keys { display: none; } #chart { right: 1rem; } #loc { left: 1.4rem; } #loc .sigil { width: 5rem; height: 5rem; } #loc .en { font-size: 1.4rem; } }
+@media (max-width: 1340px) { #keys { bottom: auto; top: 7.6rem; } }
+html:not(.touch) #hud:has(#loc .ax.wide) #keys { bottom: auto; top: 7.6rem; } /* 長い請求記号が、下の中央まで伸びるので */
+@media (max-width: 860px) { #keys { display: none; } #chart { right: 1rem; } #loc { left: 1.4rem; } #loc .sigil { width: 7.4rem; height: 7.4rem; } #loc .en { font-size: 1.4rem; } }
 @media (max-width: 680px) { #chart { display: none; } }
 #notice { position: absolute; left: 50%; bottom: 10.4rem; transform: translate(-50%, 6px); display: flex; align-items: center; gap: .8rem; font-size: 1rem; letter-spacing: .16em;
   white-space: nowrap; opacity: 0; text-shadow: 0 0 10px #000, 0 0 3px #000; transition: opacity .6s, transform .6s var(--out); }
@@ -378,10 +377,8 @@ html:not(.touch) #hud:has(#loc .ax.long) #keys { bottom: auto; top: 7.6rem; } /*
 #warp .seal canvas { grid-area: 1 / 1; width: 17rem; height: 17rem; opacity: .5; transition: opacity .5s; }
 #warp.has .seal canvas { opacity: 0; }
 #warp .dest { grid-area: 1 / 1; text-align: center; font-family: "Palatino Linotype", Palatino, "Book Antiqua", "Times New Roman", serif; }
-#warp .dest svg { width: 10.5rem; height: 10.5rem; overflow: visible; fill: none; stroke-linecap: round; stroke: var(--glow); filter: drop-shadow(0 0 6px rgba(244, 196, 110, .35)); }
-#warp .dest .rim { stroke-width: .034; }
-#warp .dest .rim2 { stroke: var(--line2); stroke-width: .012; }
-#warp .dest .cut { stroke-width: .026; }
+#warp .dest svg { width: 14rem; height: 14rem; overflow: visible; fill: none; color: var(--glow); filter: drop-shadow(0 0 9px rgba(244, 196, 110, .22)); }
+#warp .dest .rim { stroke: currentColor; stroke-width: .034; }
 #warp .dest p { margin: .9rem 0 0; }
 #warp .dest .en { font-size: 1.625rem; line-height: 1.25; letter-spacing: .04em; color: #fff4dd; }
 #warp .dest .at { margin-top: .2rem; font-size: 1.125rem; font-style: italic; letter-spacing: .04em; color: var(--ink); }

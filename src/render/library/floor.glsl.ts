@@ -1,7 +1,7 @@
 import { A, P } from '../../world/layout';
 import { f } from './defs.glsl';
 
-// 床: 敷石の割りと、水・積もるもの（PART 1）。敷石の割りは、立体図の map/layers/hiveShade.glsl.ts にも同じものがある。
+// 床: 敷石の割りと、水・積もるもの（PART 1）。敷石の割りは、立体図の map/layers/core.glsl.ts にも同じものがある。
 
 export const floor = /* glsl */ `
 #if PART == 1

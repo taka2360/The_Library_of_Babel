@@ -55,11 +55,19 @@ export function drawReadout(v: HudView) {
   }
   c.fillStyle = INK(0.8); c.font = `${narrow ? 13 : 15}px ${FONT}`;
   txt(c, cmp, cx, yb + 29);
+  // 縮尺の変わる、本当の速さ
+  const speed = Math.abs(v.zoom.vel), sa = logW > UNIVERSE_LOG ? smooth(3, 12, speed) : 0;
+  if (sa > 0.01) {
+    c.globalAlpha = fa * sa; c.font = `${narrow ? 13 : 15}px ${FONT}`;
+    c.fillStyle = v.zoom.vel > 0 ? AMB(1) : COOLC(1);
+    txt(c, t(v.zoom.vel > 0 ? 'map.rate' : 'map.rateIn', `10${supNum(Math.round(speed))}`), cx, yb + 53);
+  }
   c.restore();
 }
 
 /** 桁ごとに回る数字（v の整数部を表示。下の桁が 9→0 へ回るときだけ上の桁も回る） */
 function odometer(c: CanvasRenderingContext2D, v: number, x: number, yMid: number, size: number, col: string) {
+  v += 1e-3;   // 99,999.9999 のとき、繰り上がった先頭の桁が欠けないように
   const n = Math.floor(v);
   const digits = String(n).length;
   c.font = `${size}px ${FONT}`;
@@ -87,7 +95,7 @@ function odometer(c: CanvasRenderingContext2D, v: number, x: number, yMid: numbe
 
 function odometerWidth(c: CanvasRenderingContext2D, v: number, size: number) {
   c.font = `${size}px ${FONT}`;
-  const n = String(Math.floor(v)).length;
+  const n = String(Math.floor(v + 1e-3)).length;
   return n * txtW(c, '0') + Math.floor((n - 1) / 3) * txtW(c, ',');
 }
 

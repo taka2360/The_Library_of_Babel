@@ -21,6 +21,8 @@ export class BookDesk {
   private returnToSearch = false;
   /** いま開いている本が検索で見つけたものなら、その検索 */
   private find: FindRef | null = null;
+  /** 見つけた本の印を、立体図につけたか（その本の室にいるあいだは、隔たりがないので印は出ない） */
+  private aimed = false;
   private searchFromTitle = false;
 
   constructor(private o: BookDeskParts) {
@@ -35,7 +37,7 @@ export class BookDesk {
     reader.onClose = () => { audio.thump(0.7); this.find = null; this.back(); };
     search.onOpenBook = (f) => this.openFound(f);
     search.onShowMap = (f) => {
-      this.aim(f);
+      this.aim(f); this.centre();
       this.returnToSearch = true;
       search.hide();
       session.setMode('map');
@@ -83,7 +85,7 @@ export class BookDesk {
 
   openMap() {
     const { map, title, audio, session } = this.o;
-    this.reaim();
+    this.reaim(); this.centre();
     title.show(false); session.setMode('map'); map.open(); audio.page();
   }
 
@@ -115,10 +117,13 @@ export class BookDesk {
 
   /** 見つけた本の方角と遠さを、立体図と方位の帯に伝える */
   private aim(f: Found) {
+    this.aimed = true;
     const w = way(this.here(), f.res.addr);
     this.o.map.target = Number.isFinite(w.ld) ? w : null;
   }
+  /** 図書館の中心から見た現在地を、立体図に伝える */
+  private centre() { const w = way({ q: '0', r: '0', z: '0' }, this.here()); this.o.map.origin = Number.isFinite(w.ld) ? w : null; }
   /** 別の室へ移ったあと、目印を向け直す */
-  reaim() { const { map, search } = this.o; if (map.target && search.found) this.aim(search.found); }
+  reaim() { const { search } = this.o; if (this.aimed && search.found) this.aim(search.found); }
   private here() { const { q, r, floor } = this.o.player; return trueRoom({ q, r, z: floor }, far()); }
 }

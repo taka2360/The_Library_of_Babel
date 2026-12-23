@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { A } from '../../world/layout';
 import { smooth } from '../../util/math';
+import { GlowLines, SegBuilder } from './lines';
 
 // 現在地と、見つけた本の印。どちらも常に最前面に描く。
 
@@ -12,6 +13,8 @@ export class Markers {
   beacon: THREE.Line; arrow: THREE.Mesh; pulse: THREE.LineLoop; pulse2: THREE.LineLoop;
   tBeacon: THREE.Line; tMark: THREE.LineSegments;
   hereGlow: THREE.LineSegments;
+  /** 現在地から見つけた本へ伸びる線 */
+  private bearing: GlowLines;
 
   constructor() {
     const bg = new THREE.BufferGeometry();
@@ -44,18 +47,45 @@ export class Markers {
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3));
     this.hereGlow = new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: new THREE.Color(1.0, 0.78, 0.45), transparent: true, opacity: 0, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending }));
     for (const o of [this.beacon, this.tBeacon, this.arrow, this.pulse, this.pulse2, this.tMark, this.hereGlow]) {
-      o.frustumCulled = false; o.renderOrder = 10; this.group.add(o);
+      o.frustumCulled = false; o.renderOrder = 40; this.group.add(o);
     }
+    const sb = new SegBuilder(), n = 40;
+    for (let i = 0; i < n; i++) sb.seg(i / n, 0, 0, 0, (i + 0.5) / n, 0, 0, 0);
+    this.bearing = sb.build({
+      xform: /* glsl */ `
+uniform vec3 uFrom; uniform vec3 uTo; uniform float uOpen; uniform float uFlow;
+vec3 xform(vec4 p, inout float f) {
+  float t = p.x + uFlow / 40.0;
+  f = smoothstep(0.0, 0.10, t) * mix(smoothstep(1.0, 0.97, t), 1.0 - t, uOpen);
+  // 遠くへ伸びる線は、手前ほど細かく刻む（遠近で、同じ間隔に見えるように）
+  return mix(uFrom, uTo, mix(t, (pow(120.0, t) - 1.0) / 119.0, uOpen));
+}`,
+      uniforms: { uFrom: { value: new THREE.Vector3() }, uTo: { value: new THREE.Vector3() }, uOpen: { value: 0 }, uFlow: { value: 0 } },
+      width: 1.2, glow: 4, color: new THREE.Color(0.42, 0.82, 0.95),
+    });
+    this.bearing.mesh.renderOrder = 39; this.group.add(this.bearing.mesh);
+  }
+
+  /** 見つけた本の印と、そこへの線。open = 線の先は、まだずっと遠い */
+  target(o: { from: THREE.Vector3; to: THREE.Vector3; open: boolean; mark: boolean; beacon: boolean; line: number; time: number; res: THREE.Vector2; dpr: number } | null) {
+    this.tMark.visible = !!o && o.mark && !o.open; this.tBeacon.visible = this.tMark.visible && !!o?.beacon;
+    this.bearing.mesh.visible = !!o && o.line > 0.01;
+    if (!o) return;
+    this.tBeacon.position.copy(o.to); this.tBeacon.scale.set(1, 0.14, 1);
+    this.tMark.position.copy(o.to); this.tMark.scale.setScalar(0.024 * (1 + 0.12 * Math.sin(o.time * 4)));
+    const u = this.bearing.mat.uniforms;
+    u.uFrom.value.copy(o.from); u.uTo.value.copy(o.to); u.uOpen.value = o.open ? 1 : 0; u.uFlow.value = (o.time * 0.8) % 1; u.uAlpha.value = o.line * 0.8;
+    this.bearing.set(o.res, o.dpr);
   }
 
   /** pv: 現在地（view）、cellPx: 1 室の画面上の幅、unitPx: 1 view unit の画素数 */
-  update(pv: THREE.Vector3, cellPx: number, unitPx: number, inv: number, yaw: number, time: number, ok: boolean, alpha: number) {
+  update(pv: THREE.Vector3, cellPx: number, unitPx: number, inv: number, yaw: number, time: number, beacon: number) {
     this.beacon.position.copy(pv);
     this.beacon.scale.set(1, 0.2, 1);
-    this.beacon.visible = ok && cellPx < 40 && alpha > 0.01;
-    (this.beacon.material as THREE.LineBasicMaterial).opacity = 0.9 * (1 - smooth(14, 40, cellPx)) * alpha;
-    // 室が大きく見えるうちは、断面模型の中に立つ人影が現在地を示す
-    const na = 1 - smooth(70, 150, cellPx), near = ok && cellPx > 3 && na > 0.01;
+    this.beacon.visible = cellPx < 40 && beacon > 0.01;
+    (this.beacon.material as THREE.LineBasicMaterial).opacity = 0.9 * (1 - smooth(14, 40, cellPx)) * beacon;
+    // 室が大きく見えるうちは、床に落ちる灯りが現在地を示す
+    const na = 1 - smooth(70, 150, cellPx), near = cellPx > 3 && na > 0.01;
     (this.arrow.material as THREE.MeshBasicMaterial).opacity = na;
     this.arrow.visible = near; this.pulse.visible = near; this.pulse2.visible = near;
     if (near) {
@@ -72,7 +102,7 @@ export class Markers {
       }
     }
     // 室が数画素より小さいとき: 一定の大きさの六角形
-    const ga = ok ? (1 - smooth(18, 60, cellPx)) * alpha : 0;
+    const ga = 1 - smooth(18, 60, cellPx);
     this.hereGlow.visible = ga > 0.01;
     this.hereGlow.position.copy(pv);
     this.hereGlow.scale.setScalar(Math.max(A * inv, 13 / unitPx));

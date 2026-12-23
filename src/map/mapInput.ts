@@ -1,12 +1,9 @@
-import { clamp, smooth } from '../util/math';
+import { smooth } from '../util/math';
 import { ladderBox, ladderU } from './hud/ladder';
-import { WHOLES } from './layers/weave';
 import type { Map3D } from './Map3D';
-import { nearestWhole } from './nest';
-import { Rot4 } from './rot4';
 import type { Zoom } from './zoom';
 
-// 立体マップの操作と、それで決まる視点（向き・ずらし・四次元の回転）。
+// 立体マップの操作と、それで決まる視点（向き・ずらし）。
 
 const YAW0 = -0.62, PITCH0 = 1.12;
 
@@ -14,7 +11,7 @@ export type MapAction = 'view' | 'close' | 'retreat' | 'home' | 'max';
 
 export interface MapInputHost {
   readonly isOpen: boolean;
-  readonly m3: Pick<Map3D, 'G' | 'whole' | 'hyperA'> | null;
+  readonly m3: Pick<Map3D, 'whole' | 'hyperA' | 'binding'> | null;
   action(k: MapAction): void;
 }
 
@@ -22,52 +19,44 @@ export class MapInput {
   yaw = YAW0; pitch = PITCH0;
   /** 注視点の、現在地からのずれ（m） */
   panX = 0; panZ = 0;
-  /** 第Ⅶ層の四次元の回転（入れ子の全体ごとに一つ） */
-  readonly rots = Array.from({ length: WHOLES }, () => new Rot4());
   private yawV = 0;
+  /** 4 次元の回転の、直前の速さ（ラジアン/秒）と、その時刻 */
+  private spin = { x: 0, y: 0, t: 0 };
   /** 最後に触れてからの秒数 */
   private idle = 0;
-  private moveT = 0;
   private drag: { x: number; y: number; ladder: boolean; pan: boolean } | null = null;
   private pinch: number | null = null;
 
   constructor(cv: HTMLCanvasElement, private zoom: Zoom, private host: MapInputHost) { this.bind(cv); }
 
-  get rot4() { return this.rots[nearestWhole(this.host.m3?.G ?? 0) - 1]; }
-  /** 第Ⅶ層では、ドラッグが四次元の回転になる */
-  get in4d() { const m = this.host.m3; return (m?.hyperA ?? 0) > 0.5 && (m?.whole ?? 0) > 0.3; }
-  /** 近景で視点を下げる角度（pitch から引く） */
-  private get lowAngle() { return 0.56 * (1 - smooth(2.2, 4.6, this.zoom.Z + Math.log10(Math.max(1, this.zoom.W)))); }
-  /** 実際に描く俯角。近くでは低く構えて断面の崖を見上げ、引くにつれて見下ろす */
-  get tilt() { return this.pitch - this.lowAngle; }
-  private axes() {
-    const p = this.tilt, sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), sp = Math.sin(p), cp = Math.cos(p);
-    return { right: [cy, 0, -sy], up: [-sy * sp, cp, -cy * sp] };
+  /** 視点を下げる角度（pitch から引く）。近景と、図書館の全体を見るとき */
+  private get lowAngle() {
+    return 0.56 * (1 - smooth(2.2, 4.6, this.zoom.Z + Math.log10(Math.max(1, this.zoom.W)))) + 0.52 * (this.host.m3?.whole ?? 0);
   }
-
+  /** 実際に描く俯角。近くでは低く構えて塔の側面を見せ、引くにつれて見下ろす */
+  get tilt() { return this.pitch - this.lowAngle; }
+  /** 図書館の全体が見えているあいだ、ふつうのドラッグは 4 次元の回転になる */
+  get fourth() { return (this.host.m3?.whole ?? 0) > 0.6; }
   zoomBy(du: number) { this.zoom.by(du); this.idle = 0; }
   center() { this.panX = this.panZ = 0; }
-  face() { this.yaw = YAW0; this.pitch = PITCH0; for (const r of this.rots) r.reset(); }
+  face() { this.yaw = YAW0; this.pitch = PITCH0; }
   /** 回る勢いも止める */
   still() { this.yawV = 0; this.idle = 0; }
 
   /** 慣性と、放っておくとゆっくり回る動き */
-  update(dt: number, time: number) {
+  update(dt: number) {
     this.idle += dt;
     if (!this.drag) {
       this.yaw += this.yawV * dt;
       this.yawV *= Math.exp(-dt * 3);
-      const auto = this.idle > 3 && !this.in4d ? Math.min(1, (this.idle - 3) / 3) * (this.zoom.Z > 1.2 ? 0.05 : 0.018) : 0;
+      const auto = this.idle > 3 ? Math.min(1, (this.idle - 3) / 3) * (this.zoom.Z > 1.2 ? 0.05 : 0.018) : 0;
       this.yaw += auto * dt;
     }
-    // 四次元の回転。見えなくなった全体は、元の向きへ戻しておく
-    const G = this.host.m3?.G ?? 0, whole = this.host.m3?.whole ?? 0, ax = this.axes();
-    this.rots.forEach((r, i) => { if (G < i + 0.5 || G > i + 1.97) r.reset(); });
-    if (whole > 0) this.rot4.update(dt, !!this.drag && this.in4d, clamp((this.idle - 2.5) / 3) * whole, time, ax.up, ax.right);
   }
   clampPitch() {
-    const low = this.lowAngle;
-    this.pitch = Math.min(1.5 + low, Math.max(0.08 + low, this.pitch));
+    // 竪穴の中では、すり鉢の縁より低くは下がれない
+    const low = this.lowAngle, m = this.host.m3, floor = 0.08 + 0.76 * (m ? m.hyperA * (1 - m.whole) : 0);
+    this.pitch = Math.min(1.5 + low, Math.max(floor + low, this.pitch));
   }
 
   private bind(cv: HTMLCanvasElement) {
@@ -82,7 +71,7 @@ export class MapInput {
       const L = ladderBox(this.zoom);
       const ladder = L.show && Math.abs(e.offsetX - L.x) < 30 && e.offsetY > L.y0 - 14 && e.offsetY < L.y1 + 14;
       this.drag = { x: e.offsetX, y: e.offsetY, ladder, pan: e.button === 2 || e.button === 1 || e.shiftKey };
-      this.still(); this.rot4.hold(); this.moveT = performance.now();
+      this.still(); this.host.m3?.binding.fling(0, 0);
       if (ladder) { this.zoom.setRetreat(false); this.zoom.goalU = null; this.zoom.targetU = ladderU(this.zoom, e.offsetY); }
     });
     cv.addEventListener('pointermove', (e) => {
@@ -91,18 +80,23 @@ export class MapInput {
       const dx = e.offsetX - this.drag.x, dy = e.offsetY - this.drag.y;
       this.drag.x = e.offsetX; this.drag.y = e.offsetY;
       this.idle = 0;
-      if (this.drag.pan) this.panBy(dx, dy);
-      else if (this.in4d) {
-        const now = performance.now(), ax = this.axes();
-        this.rot4.drag(dx, dy, ax.right, ax.up, (now - this.moveT) / 1000);
-        this.moveT = now;
-      } else {
+      if (this.fourth && !this.drag.pan) {
+        const k = 0.0052, now = performance.now(), dt = Math.max(8, now - this.spin.t) / 1000;
+        this.host.m3!.binding.drag(dx * k, -dy * k);
+        this.spin = { x: (dx * k) / dt, y: (-dy * k) / dt, t: now };
+      } else if (this.drag.pan && !this.fourth) this.panBy(dx, dy);
+      else {
         this.yaw -= dx * 0.0062;
         this.yawV = -dx * 0.0062 * 60;
         this.pitch += dy * 0.005;
       }
     });
-    const end = () => { this.drag = null; };
+    const end = () => {
+      // 止めてから離したなら、勢いは残さない
+      const s = this.spin, cap = (v: number) => Math.max(-3, Math.min(3, v));
+      if (this.drag && this.fourth && performance.now() - s.t < 60) this.host.m3!.binding.fling(cap(s.x), cap(s.y));
+      this.spin = { x: 0, y: 0, t: 0 }; this.drag = null;
+    };
     cv.addEventListener('pointerup', end);
     cv.addEventListener('pointercancel', end);
     // ピンチ（スマホ）
@@ -136,11 +130,6 @@ export class MapInput {
     if (code === 'KeyR') this.host.action('retreat');
     if (code === 'Digit0') this.host.action('home');
     if (code === 'Digit9') this.host.action('max');
-    if (this.in4d && code.startsWith('Arrow')) {
-      const d = { ArrowLeft: [-22, 0], ArrowRight: [22, 0], ArrowUp: [0, -22], ArrowDown: [0, 22] }[code]!, ax = this.axes();
-      this.rot4.drag(d[0], d[1], ax.right, ax.up, 1 / 30); this.idle = 0;
-      return;
-    }
     if (code === 'ArrowLeft') { this.yaw += 0.12; this.idle = 0; }
     if (code === 'ArrowRight') { this.yaw -= 0.12; this.idle = 0; }
     if (code === 'ArrowUp') { this.pitch += 0.08; this.idle = 0; }

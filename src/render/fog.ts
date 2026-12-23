@@ -4,6 +4,7 @@ import { A, D, H, HALL_HW, P, SHAFT_A } from '../world/layout';
 import { LAMP_GLSL } from '../world/lamps';
 import { MAX_SCATTER } from './libraryMaterial';
 import { GI_GLSL } from './gi';
+import { REACH_GLSL } from './reach';
 import { SHADOW_GLSL } from './shadow';
 
 // 空気。視線に沿って少しずつ進みながら、その場に届いているランプの光（影つき）と、部屋を満たす跳ね返った光を集める。
@@ -39,7 +40,9 @@ void main() {
 }
 #else
 ${LAMP_GLSL}
+#define AIR // 何段も歩き、時間でも平均するので、影は 1 段につき 1 点だけ読む（shadow.ts）
 ${SHADOW_GLSL}
+${REACH_GLSL}
 ${GI_GLSL}
 uniform vec3 uLamp[2]; uniform vec3 uTint; uniform int uSteps; uniform float uHalo, uAmbient, uGIGain;
 uniform highp sampler3D uNoise;
@@ -56,25 +59,36 @@ void main() {
   float z = eyeZ(textureLod(tDepth, vUv, 0.0).r);
   vec3 dir = uCam * vec3((vUv * 2.0 - 1.0) * uTan, -1.0); float len = length(dir); vec3 rd = dir / len;
   float dist = z * len, far = min(dist, 30.0), j = grain(gl_FragCoord.xy), t0 = 0.0, T = 1.0; vec3 sum = vec3(0.0), S = vec3(0.0);
+  // 室の灯りの色。同じ室にいるあいだは変わらないので、室が変わったときだけ表を読む（gi.ts の giGather の、上下の階を除いたもの）
+  ivec4 was = ivec4(999); int row = 0; vec3 own[2], ahead, behind, dim;
   for (int i = 0; i < uSteps; i++) {
     float a = (float(i) + 1.0) / float(uSteps), t1 = far * a * sqrt(a), dt = t1 - t0;
     vec3 w = uEye + rd * (t0 + dt * j), p = w; t0 = t1;
-    ivec3 c = cellOf(p); int row = cellIndex(c);
+    ivec3 c = cellOf(p); bool pass = p.x > ${f(A + 2)} && p.z > 1.95;
+    if (ivec4(c, pass) != was) {
+      was = ivec4(c, pass); row = cellIndex(c); own[0] = lightRow(row, 0).rgb; own[1] = lightRow(row, 1).rgb; dim = lightRow(row, 6).rgb;
+      int a = cellIndex(c + ivec3(1, 0, 0)), b = cellIndex(c + (pass ? ivec3(0, 0, 1) : ivec3(-1, 0, 0)));
+      ahead = 0.5 * (lightRow(a, 0).rgb + lightRow(a, 1).rgb); behind = 0.5 * (lightRow(b, 0).rgb + lightRow(b, 1).rgb);
+    }
     // どのランプが届くか: 自室の 2 つと、いちばん近い隣の 2 つ（ホールなら次の室、換気孔の中なら上下の階）
     float hx = max(abs(p.x), max(abs(0.5 * p.x + 0.8660254 * p.z), abs(0.5 * p.x - 0.8660254 * p.z)));
     ivec3 nb = p.x > 2.4 ? ivec3(1, 0, 0) : p.x < -2.4 ? ivec3(-1, 0, 0) : hx < ${f(SHAFT_A + 0.3)} ? ivec3(0, p.y > 1.3 ? 1 : -1, 0) : ivec3(0);
     S = vec3(0.0);
-    int n = nb == ivec3(0) ? 2 : 4;
+    // 光のまったく届かない灯りは飛ばし、まるごと届く灯りは影を調べない（reach.ts）。影の縁のかかる所だけ、影の絵を読む
+    int n = nb == ivec3(0) ? 2 : 4, side = nb.x > 0 ? 2 : nb.x < 0 ? 4 : nb.y < 0 ? 6 : 8; uvec2 near = lampReach(p);
     for (int k = 0; k < n; k++) {
+      uint bit = 1u << uint(k < 2 ? k : side + k - 2);
+      if ((near.x & bit) == 0u) continue;
       ivec3 o = k < 2 ? ivec3(0) : nb;
       vec3 d = p - uLamp[k & 1] - vec3(o) * vec3(${f(P)}, ${f(H)}, ${f(D)}); float d2 = dot(d, d);
       if (d2 > 90.0) continue;
-      vec3 E = lightRow(k < 2 ? row : cellIndex(c + o), k & 1).rgb;
+      vec3 E; if (k < 2) E = own[k]; else E = lightRow(cellIndex(c + o), k & 1).rgb;
+      float v = 1.0; if ((near.y & bit) == 0u) v = lampShadow(d, vec3(0.0), k & 1, false, j * 6.28 + float(i) * 2.4); // 三項演算子では、Direct3D が両方とも計算してしまう
       float mu = dot(d, rd) / sqrt(d2), hg = 0.80 / pow(1.2 + 0.8944 * mu, 1.5); // 前へ散りやすい（逆光の空気が明るい）
-      S += E * (lampShadow(d, vec3(0.0), k & 1, false, j * 6.28) * hg * 0.3125 / (d2 + 0.12));
+      S += E * (v * hg * 0.3125 / (d2 + 0.12));
     }
-    giGather(c, row, p, false);
-    S = (S * uHalo + giL0 * uGIGain * 0.45 + lightRow(row, 6).rgb * uAmbient * 0.6) * uTint;
+    vec3 g = giCoord(p), back = (own[0] * giTap(g, 0) + own[1] * giTap(g, 2) + ahead * giTap(g, 4) + behind * giTap(g, 6)) * uGIPower;
+    S = (S * uHalo + back * uGIGain * 0.45 + dim * uAmbient * 0.6) * uTint;
     vec3 q = w * vec3(0.55, 0.8, 0.55) + vec3(uTime * 0.05, -uTime * 0.02, uTime * 0.035);
     float dens = uFogDensity * (0.45 + 1.1 * mix(cloud(q), cloud(q * 2.7 + 9.0), 0.35)), tr = exp(-dens * dt);
     sum += S * (T * (1.0 - tr)); T *= tr;

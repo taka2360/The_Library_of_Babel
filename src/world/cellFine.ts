@@ -6,7 +6,7 @@ import {
 } from './layout';
 import { Geo, M, PART_OF, variant, wallFrame, local, at, hexPoint, hexPoly } from './geo';
 import { curve, doorLeaf, facing, flow, loft, mould, panelling, pebble, plan, planOf, rect, slab, tube, turned, wallZ } from './form';
-import { BookRec, FRAME_W, FRAME_D, HALL_X0, HALL_X1, WALL_X0, WALL_X1, RAIL_BARS, bookLayout, coffer } from './cell';
+import { BookRec, FRAME_W, FRAME_D, WALL_X0, WALL_X1, RAIL_BARS, bookLayout, coffer, hallRim, sills } from './cell';
 
 // いちばん近い室だけに使う形。寸法は cell.ts の遠景用と同じで、断面と面取りを本物の指物・石工・鋳物のように作り込む。
 
@@ -63,6 +63,9 @@ function railing(g: Geo) {
 function shelfWall(g: Geo, wi: number, phi: number) {
   const F = wallFrame(phi, A), hw = S / 2, iw = SHELF_INNER_W / 2, up = 0.035, L = planOf(F);
   const n = v(0, 0, 1).transformDirection(F), p = (x: number, y: number) => v(x, y, 0).applyMatrix4(F);
+  // 壁の裏を塞ぐ 1 枚の面。板と板の細い継ぎ目から、よその室の明かりが点々と漏れて見えないようにする
+  const b = (x: number, y: number) => v(x, y, -0.01).applyMatrix4(F), e = hw + 0.006;
+  g.quad(b(-e, -0.01), b(e, -0.01), b(e, CEIL + 0.01), b(-e, CEIL + 0.01), n, M.DARKWOOD);
   // 書棚の背板（縦羽目）
   for (let i = 0; i < 6; i++) { const x0 = -iw - 0.02 + (i * (SHELF_INNER_W + 0.04)) / 6, x1 = x0 + (SHELF_INNER_W + 0.04) / 6, [u, w] = g.shift(); g.quad(p(x0, 0), p(x1, 0), p(x1, CEIL), p(x0, CEIL), n, M.DARKWOOD, { nu: 1, nv: 14, uv: [u, w, u + x1 - x0, w + CEIL] }); }
   // 側板と、前縁の玉縁
@@ -209,11 +212,11 @@ function opening(g: Geo, phi: number) {
 }
 
 function hall(g: Geo) {
-  const cx = STAIR_X, cz = STAIR_Z, hx = (HALL_X1 - HALL_X0) / 2;
-  const box = (t: number): P2 => { const c = Math.cos(t), s = Math.sin(t), r = Math.min(hx / Math.max(Math.abs(c), 1e-6), HALL_HW / Math.max(Math.abs(s), 1e-6)); return [cx + c * r, cz + s * r]; };
+  const cx = STAIR_X, cz = STAIR_Z;
   const ring = (r: number) => (t: number): P2 => [cx + Math.cos(t) * r, cz + Math.sin(t) * r];
-  g.radialFill(ring(STAIR_R + 0.06), box, 64, 7, 0, true, M.FLOOR);
-  g.radialFill(ring(STAIR_R + 0.09), box, 64, 5, CEIL, false, M.CEILING);
+  g.radialFill(ring(STAIR_R + 0.06), hallRim, 64, 7, 0, true, M.FLOOR);
+  sills(g);
+  g.radialFill(ring(STAIR_R + 0.09), hallRim, 64, 5, CEIL, false, M.CEILING);
   // 吹き抜けの縁: 床の石の輪と、天井の繰形
   const circle = Array.from({ length: 64 }, (_, i) => ring(STAIR_R)((i / 64) * Math.PI * 2));
   loft(g, plan(), circle, [[0.062, 0], [0.058, 0.003], [0.008, 0.004], [0.002, 0.002], [0, -0.004]], M.STONE);
@@ -248,6 +251,10 @@ function hall(g: Geo) {
     {
       const d = BED_DOOR, w = d.x1 - d.x0, G = at(d.x0 + 0.003, 0.004, z + side * 0.105).multiply(new THREE.Matrix4().makeScale(1, 1, -side));
       doorLeaf(g, G, w - 0.006, d.h - 0.008, 0.05, { hinge: true, fine: 0.25 });
+      { // 閉じた扉の裏を塞ぐ面。鏡板の継ぎ目や枠との隙間から、よその室が見えないようにする
+        const zb = z + side * 0.108, x0 = d.x0 - 0.02, x1 = d.x1 + 0.02, y1 = d.h + 0.02;
+        g.quad(v(x0, 0, zb), v(x1, 0, zb), v(x1, y1, zb), v(x0, y1, zb), v(0, 0, -side), M.DARKWOOD);
+      }
       const zf = z + side * 0.055, P = wallZ(zf, -side).multiply(new THREE.Matrix4().makeTranslation((d.x0 + d.x1) / 2, 1.945, 0));
       loft(g, P, rect(-0.075, -0.022, 0.075, 0.022), [[0, 0], [0, 0.003], [-0.002, 0.005], [-0.005, 0.005], [-0.006, 0.0038]], M.BRASS, { capB: true });
       for (const y of side === 1 ? [0] : [-0.006, 0.006]) slab(g, P.clone().multiply(new THREE.Matrix4().makeTranslation(0, y, 0.0045)), 0.09, 0.004, 0.003, 0.001, M.BRASS); // 寝室は横線 1 本、トイレは 2 本

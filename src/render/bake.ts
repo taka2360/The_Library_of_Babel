@@ -5,7 +5,7 @@ import type { BakeSetup } from './bake.worker';
 // 焼くのは、まわりの隠れ具合（AO）と、いちばん開けている向き。跳ね返った光（gi.ts）を、その向きから受ける。
 // 隣接セルのコピーも置いてレイを飛ばす（開口部・吹き抜け・縁の陰影のため）。手分けして計算し、結果はブラウザに取っておく。
 
-const BAKE_VERSION = 'light-v2';
+const BAKE_VERSION = 'light-v3';
 
 function idb(): Promise<IDBDatabase | null> {
   return new Promise((res) => {
@@ -32,7 +32,7 @@ export async function cachePut(key: string, prefix: string, data: Uint8Array) {
   if (!db) return;
   const s = db.transaction('ao', 'readwrite').objectStore('ao');
   s.getAllKeys().onsuccess = (e) => {
-    for (const k of (e.target as IDBRequest<IDBValidKey[]>).result) if (typeof k === 'string' && (k.startsWith('ao-v') || k.startsWith('light-v1') || k.startsWith(prefix))) s.delete(k);
+    for (const k of (e.target as IDBRequest<IDBValidKey[]>).result) if (typeof k === 'string' && (k.startsWith('ao-v') || /^light-v[12]-/.test(k) || k.startsWith(prefix))) s.delete(k);
     s.put(data, key);
   };
 }

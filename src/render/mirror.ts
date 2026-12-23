@@ -50,6 +50,9 @@ export class FloorMirror {
     e.projectionMatrix.copy(cam.projectionMatrix); e.updateMatrixWorld(true); e.matrixWorldInverse.copy(e.matrixWorld).invert();
     this.uniforms.uMirrorQ.value.x = floor;
   }
+  /** view = 映り込みだけに現れる建物の Layers の番号（world/streaming.ts） */
+  constructor(view: number) { this.eye.layers.enable(view); }
+
   /** aim のあと、本描画の前に呼ぶ。cam の射影（画素の中のずらしを含む）をそのまま使う */
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera, w: number, h: number) {
     if (!this.on) return;

@@ -7,6 +7,14 @@ export interface BakeSetup { ctx: Float32Array; pos: Float32Array; nor: Float32A
 
 let S: BakeSetup, around: MeshBVH, dirs: THREE.Vector3[];
 
+/** 光線の束の回し方。場所から決めるので、面と面の継ぎ目で接する頂点は同じ明るさになり、段差が出ない */
+function spin(p: THREE.Vector3) {
+  let h = 0x811c9dc5;
+  for (const x of [p.x, p.y, p.z]) h = Math.imul(h ^ Math.round(x * 512 + 0.25), 0x01000193);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+}
+
 onmessage = (e: MessageEvent<{ setup?: BakeSetup; from?: number; to?: number }>) => {
   if (e.data.setup) {
     S = e.data.setup;
@@ -20,7 +28,7 @@ onmessage = (e: MessageEvent<{ setup?: BakeSetup; from?: number; to?: number }>)
     p.fromArray(S.pos, i * 3); n.fromArray(S.nor, i * 3).normalize();
     t1.set(Math.abs(n.x) < 0.9 ? 1 : 0, Math.abs(n.x) < 0.9 ? 0 : 1, 0).cross(n).normalize(); t2.crossVectors(n, t1);
     ray.origin.copy(p).addScaledVector(n, 0.004);
-    const turn = ((i * 0.618034) % 1) * Math.PI * 2, cr = Math.cos(turn), sr = Math.sin(turn), o = (i - from) * 4;
+    const turn = spin(p) * Math.PI * 2, cr = Math.cos(turn), sr = Math.sin(turn), o = (i - from) * 4;
     let occ = 0;
     open.copy(n).multiplyScalar(0.35);
     for (const a of dirs) {

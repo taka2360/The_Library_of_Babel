@@ -39,7 +39,7 @@ export class PropField {
   readonly group = new THREE.Group();
   private kinds: (Kind | null)[] = ITEMS.map(() => null);
   /** 描いている小物の数（開発用） */ total = 0;
-  /** 並べ直したばかりか */ fresh = false;
+  /** いる室と両隣の小物が変わったか（影を描き直す） */ fresh = true;
   /** 小物のある室か（左隣・いる室・右隣） */ near = [false, false, false];
 
   constructor(private materials: THREE.Material[], private depth: THREE.Material, private table: THREE.DataTexture) { this.group.matrixAutoUpdate = false; }
@@ -75,7 +75,7 @@ export class PropField {
   /** 見えている室の小物を並べ直す。(cx, cz) はカメラの位置 */
   fill(rooms: PropRoom[], cx: number, cz: number) {
     for (const n of this.kinds) if (n) n.count = 0;
-    this.total = 0; this.fresh = true;
+    this.total = 0;
     this.near = [-1, 0, 1].map((dr) => rooms.some((r) => r.y === 0 && r.z === 0 && Math.round(r.x / P) === dr));
     const T = this.table.image.data as Float32Array;
     // 近い室から順に入れる（万一あふれても、欠けるのは遠くのもの）

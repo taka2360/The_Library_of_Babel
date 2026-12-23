@@ -62,7 +62,7 @@ Vite + TypeScript + three.js。外部の画像・音声ファイルは使わず�
 - `src/i18n/` — 画面の言葉。原本は `ja.ts` で、`en.ts` は同じ型にする（鍵の訳し忘れは型の誤りになる）。DOM には `data-i18n` で鍵を書き、キャンバスの注記は描くたびに `t()` を引く。言語を足すときは、辞書を 1 つ書いて `index.ts` の `Lang` と `DICTS`、`ui/title.ts` の選択肢に足す。英語向けの組み（字体・横組みの題）は `ui.css` の `:lang(en)`
 - `src/ui/ui.css` — 画面の意匠。色・字・釦などの部品はすべてここ（立体図の注記だけは `src/map/hud/` がキャンバスに描く）
 - `src/ui/title.ts` / `hud.ts` / `search.ts`、`src/book/reader.ts` — 題と一時停止・設定、館内の表示、本を探す、本を読む
-- `src/ui/compass.ts` / `floorplan.ts` — 館内の計器（方位の帯、足元の平面図と階の目盛り）
+- `src/ui/compass.ts` / `floorplan.ts` / `stairgauge.ts` / `seal.ts` — 館内の計器（方位の弧、足元の盤、螺旋階段の形をした階の計器、室の印章と請求記号）。金の色や六角形、大きさの変わるキャンバスは `engrave.ts`
 - `src/world/far.ts` — 遠い室の座標。本当の座標を「原点（10 進の文字列）+ 番号（ふつうの整数）」に分けて持つ。館内を作る側は番号だけを見るので、61 万桁の先でも同じ仕組みで動く。同じ室は、どこから来ても同じ番号になる
 - `src/app/travel.ts` / `src/ui/warp.ts` — 離れた室への移動と、行き先を決める画面
 - `src/world/names.ts` / `words.ts` / `sigil.ts` / `motifs.ts` / `src/render/plate.ts` — 室の名と方角・名に使う語・紋章の組み立て・その図柄の一覧と、それらを刻むホールの道標。どれも室の番号から決まる

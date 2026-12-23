@@ -20,10 +20,10 @@ const heading = (w: Pick<Way, 'sx' | 'lx' | 'sz' | 'lz'>) => {
   return Math.atan2(w.sx ? w.sx * 10 ** (w.lx - m) : 0, -(w.sz ? w.sz * 10 ** (w.lz - m) : 0));
 };
 const metres = (d: number) => (d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toFixed(1)} km`);
-/** 帯は一行で描くので、上付きの数字は使わない */
+/** 弧の字は一行で描くので、上付きの数字は使わない */
 const farText = (log: number) => (log < 15 ? lengthText(log) : `10^${Math.floor(log).toLocaleString('en-US')} m`);
 
-/** 方位の帯の目印: はじめの六角形と、探した本 */
+/** 方位の弧と足元の盤に載せる目印: はじめの六角形と、探した本 */
 export function marks(player: Player, target: MapTarget | null): Mark[] {
   const out: Mark[] = [], x = player.r * P + player.pos.x, z = player.q * D + player.pos.z, d = Math.hypot(x, z), f = far();
   if (f) { const w = homeward(f, player); if (w.sx || w.sz) out.push({ at: heading(w), text: `The First Hexagon　${farText(w.ld)}`, kind: 'home' }); }

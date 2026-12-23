@@ -1,15 +1,21 @@
-import { A, D, H, HALL_HW, P, PASS, SHAFT_A, SHELF_DEPTH, SHELF_WALLS, SIDE_ROOM, STAIR_R, STAIR_X } from '../world/layout';
-import { fit } from './compass';
-import { TAU } from '../util/math';
-import { floorText } from '../world/names';
+import { A, D, H, HALL_HW, lampPositions, P, PASS, SHAFT_A, SHELF_DEPTH, SHELF_WALLS, SIDE_ROOM, STAIR_R, STAIR_X } from '../world/layout';
+import { TAU, clamp } from '../util/math';
+import { hash01 } from '../util/random';
+import type { Mark } from './compass';
+import { BRASS, GOLD, hexagon, IVORY, jewel, Surface, TYPE } from './engrave';
 
-// 足元の平面図。館内と同じ寸法で描き、向いているほうを上にして回す。通った室には灯りが残る。
-// 右の縁は階の目盛り。螺旋階段を上り下りすると、段に合わせて動く。
+// 足元の盤。六角の窓に、館内と同じ寸法の平面図を、向いているほうを上にして描く。
+// 通った室は明るく残り、歩いた跡には点が並ぶ。窓のまわりの環は方位で、目印の玉がその方角に載る。
 
 export interface PlanView { /** 室の番号と、その中の位置（m） */ q: number; r: number; x: number; y: number; zz: number; /** 基準の階 */ z: number; yaw: number; stair: boolean }
 
-const VIEW = 11.5; // 図の半径に収まる広さ（m）
+/** 窓の頂点までの広さ（m） */
+const VIEW = 11.5;
 const HEX = A / Math.cos(Math.PI / 6);
+/** 方位の環の幅 */
+const RING = 20;
+/** 足跡の間隔（m）と、残す数 */
+const STRIDE = 0.62, STEPS = 150;
 const corner = (i: number, r: number): [number, number] => [Math.cos(((i * 60 + 30) * Math.PI) / 180) * r, Math.sin(((i * 60 + 30) * Math.PI) / 180) * r];
 
 /** 一室と、その東のホール・横通路（室の中心が原点） */
@@ -43,72 +49,149 @@ function build() {
   return { wall, shelf, fine, room, hole };
 }
 
+/** 灯り一つぶんの、にじんだ光 */
+function glow(): HTMLCanvasElement {
+  const o = document.createElement('canvas'), c = o.getContext('2d')!;
+  o.width = o.height = 64;
+  const g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,240,208,1)'); g.addColorStop(0.12, 'rgba(255,214,146,.8)'); g.addColorStop(0.4, 'rgba(244,176,92,.24)'); g.addColorStop(1, 'rgba(244,176,92,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+  return o;
+}
+
+interface Step { q: number; r: number; z: number; x: number; y: number }
+
 export class FloorPlan {
   private geo = build();
+  private light = glow();
+  private lamps = lampPositions().map(([x, , z]) => [x, z]);
   private seen = new Set<string>();
+  private steps: Step[] = [];
+  private face: Surface;
+  private plate: HTMLCanvasElement | null = null;
+  private rev = -1;
   private last = '';
-  constructor(private cv: HTMLCanvasElement) {}
+  constructor(cv: HTMLCanvasElement) { this.face = new Surface(cv); }
 
   visit(q: number, r: number, z: number) { this.seen.add(`${q},${r},${z}`); this.last = ''; }
 
-  draw(s: PlanView) {
-    const key = `${s.q},${s.r},${s.z},${s.x.toFixed(2)},${s.y.toFixed(2)},${s.zz.toFixed(2)},${s.yaw.toFixed(3)},${this.cv.clientWidth}`;
-    if (key === this.last) return;
-    const f = fit(this.cv);
-    if (!f) return;
+  /** 足跡を残す。歩かずに離れた所へ移ったら、はじめから */
+  private tread(s: PlanView, z: number) {
+    const l = this.steps.at(-1), d = l ? Math.hypot((s.r - l.r) * P + s.x - l.x, (s.q - l.q) * D + s.zz - l.y) : Infinity;
+    if (l && l.z === z && d < STRIDE) return;
+    if (d > 4 || (l && Math.abs(l.z - z) > 1)) this.steps.length = 0;
+    this.steps.push({ q: s.q, r: s.r, z, x: s.x, y: s.zz });
+    if (this.steps.length > STEPS) this.steps.shift();
+  }
+
+  draw(s: PlanView, marks: Mark[]) {
+    const { face } = this, floor = s.z + Math.round(s.y / H);
+    this.tread(s, floor);
+    const key = `${s.q},${s.r},${floor},${s.x.toFixed(2)},${s.zz.toFixed(2)},${s.yaw.toFixed(3)},${face.rev}|${marks.map((m) => m.at.toFixed(2)).join()}`;
+    if (key === this.last || !face.begin()) return;
     this.last = key;
-    const { c, w, h, u } = f, R = h / 2 - 4 * u, cx = R + 6 * u, cy = h / 2, k = R / VIEW, floor = s.z + Math.round(s.y / H);
-    c.clearRect(0, 0, w, h);
-    const rim = new Path2D();
-    for (let i = 0; i < 6; i++) { const t = ((i * 60 + 30) * Math.PI) / 180; rim.lineTo(cx + Math.cos(t) * R, cy + Math.sin(t) * R); }
-    rim.closePath();
-    c.save(); c.clip(rim);
-    const g = c.createRadialGradient(cx, cy, 0, cx, cy, R);
-    g.addColorStop(0, 'rgba(24,17,9,.78)'); g.addColorStop(1, 'rgba(6,4,2,.72)');
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    const { c, w, h, u } = face, cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - 7 * u, Rw = R - RING * u, k = Rw / VIEW;
+    if (this.rev !== face.rev) { this.rev = face.rev; this.plate = face.still((o) => this.engrave(o, cx, cy, R, Rw, u)); }
+    face.paste(this.plate!);
+
+    c.save(); c.beginPath(); hexagon(c, cx, cy, Rw); c.clip();
     c.translate(cx, cy); c.rotate(s.yaw); c.scale(k, k); c.translate(-s.x, -s.zz);
     // 視線の届く先を、ほのかに照らす
     c.save(); c.translate(s.x, s.zz); c.rotate(-s.yaw);
-    const v = c.createRadialGradient(0, 0, 0, 0, 0, 7);
-    v.addColorStop(0, 'rgba(255,222,160,.4)'); v.addColorStop(1, 'rgba(255,222,160,0)');
-    c.fillStyle = v; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 7, -Math.PI / 2 - 0.62, -Math.PI / 2 + 0.62); c.closePath(); c.fill();
+    const v = c.createRadialGradient(0, 0, 0, 0, 0, 8.5);
+    v.addColorStop(0, 'rgba(255,226,170,.5)'); v.addColorStop(0.5, 'rgba(255,214,150,.17)'); v.addColorStop(1, 'rgba(255,214,150,0)');
+    c.fillStyle = v; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 8.5, -Math.PI / 2 - 0.6, -Math.PI / 2 + 0.6); c.closePath(); c.fill();
     c.restore();
+    this.rooms(s, floor, u / k);
+    this.trail(s, floor, 1.25 * u / k);
+    c.restore();
+
+    // 窓の縁を沈めて、奥行きを出す
+    const g = c.createRadialGradient(cx, cy, Rw * 0.5, cx, cy, Rw);
+    g.addColorStop(0, 'rgba(6,4,2,0)'); g.addColorStop(1, 'rgba(6,4,2,.74)');
+    c.beginPath(); hexagon(c, cx, cy, Rw); c.fillStyle = g; c.fill();
+    c.strokeStyle = GOLD(0.95); c.lineWidth = 1.5 * u; c.stroke();
+    c.beginPath(); hexagon(c, cx, cy, Rw - 4 * u); c.strokeStyle = BRASS(0.35); c.lineWidth = 0.7 * u; c.stroke();
+    for (let i = 0; i < 6; i++) { const [x, y] = corner(i, Rw); c.beginPath(); hexagon(c, cx + x, cy + y, 4.2 * u); c.fillStyle = '#0d0905'; c.fill(); c.strokeStyle = GOLD(1); c.lineWidth = 1.1 * u; c.stroke(); }
+
+    this.ring(s.yaw, marks, cx, cy, R, u);
+    this.self(cx, cy, u);
+  }
+
+  private rooms(s: PlanView, floor: number, px: number) {
+    const { c } = this.face, { geo } = this;
     for (let dq = -2; dq <= 2; dq++) for (let dr = -2; dr <= 2; dr++) {
-      c.save(); c.translate(dr * P, dq * D);
-      if (this.seen.has(`${s.q + dq},${s.r + dr},${floor}`)) { c.fillStyle = 'rgba(214,164,86,.2)'; c.fill(this.geo.room); }
-      c.fillStyle = 'rgba(0,0,0,.6)'; c.fill(this.geo.hole);
-      c.fillStyle = 'rgba(201,160,99,.42)'; c.fill(this.geo.shelf);
-      c.strokeStyle = 'rgba(214,180,122,.55)'; c.lineWidth = 0.7 * u / k; c.stroke(this.geo.fine); c.stroke(this.geo.hole);
-      c.strokeStyle = 'rgba(244,213,156,.92)'; c.lineWidth = 1.5 * u / k; c.stroke(this.geo.wall);
+      const x = dr * P, y = dq * D;
+      if (Math.hypot(x + P / 2 - s.x, y - s.zz) > VIEW + P) continue; // 窓に入らない
+      const seen = this.seen.has(`${s.q + dq},${s.r + dr},${floor}`);
+      c.save(); c.translate(x, y);
+      c.globalAlpha = seen ? 1 : 0.5;
+      if (seen) { c.fillStyle = `rgba(222,164,82,${dq || dr ? 0.17 : 0.3})`; c.fill(geo.room); }
+      for (const [lx, ly] of this.lamps) c.drawImage(this.light, lx - 1.3, ly - 1.3, 2.6, 2.6);
+      c.fillStyle = 'rgba(4,2,1,.86)'; c.fill(geo.hole);
+      c.fillStyle = BRASS(0.46); c.fill(geo.shelf);
+      c.strokeStyle = BRASS(0.55); c.lineWidth = 0.7 * px; c.stroke(geo.fine); c.stroke(geo.hole);
+      c.strokeStyle = GOLD(0.95); c.lineWidth = 1.5 * px; c.stroke(geo.wall);
       c.restore();
     }
-    c.restore();
-    // 自分
-    c.fillStyle = '#fff4dd'; c.strokeStyle = 'rgba(0,0,0,.8)'; c.lineWidth = 2 * u; c.lineJoin = 'round';
-    c.beginPath(); c.moveTo(cx, cy - 9 * u); c.lineTo(cx + 6 * u, cy + 6.5 * u); c.lineTo(cx, cy + 3 * u); c.lineTo(cx - 6 * u, cy + 6.5 * u); c.closePath(); c.stroke(); c.fill();
-    // 枠と、枠の上を回る北の印
-    c.strokeStyle = 'rgba(214,180,122,.8)'; c.lineWidth = 1.2 * u; c.stroke(rim);
-    c.save(); c.translate(cx, cy); c.scale(0.955, 0.955); c.translate(-cx, -cy); c.strokeStyle = 'rgba(214,180,122,.3)'; c.lineWidth = u; c.stroke(rim); c.restore();
-    const a = s.yaw - Math.PI / 2, m = ((a - Math.PI / 6) % (Math.PI / 3) + Math.PI / 3) % (Math.PI / 3), e = (R * Math.cos(Math.PI / 6)) / Math.cos(m - Math.PI / 6) - 13 * u;
-    c.font = `700 ${13 * u}px "Palatino Linotype", Palatino, "Times New Roman", serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.shadowColor = '#000'; c.shadowBlur = 5 * u; c.fillStyle = '#f4d59c';
-    c.fillText('N', cx + Math.cos(a) * e, cy + Math.sin(a) * e);
+  }
 
-    // 階の目盛り
-    const x = cx + R + 16 * u, step = 34 * u, now = s.z + s.y / H, top = 14 * u, bot = h - 14 * u;
-    c.fillStyle = 'rgba(214,180,122,.6)'; c.fillRect(x, top, Math.max(1, u), bot - top);
-    c.textAlign = 'left';
-    for (let i = Math.floor(now) - 4; i <= Math.ceil(now) + 4; i++) for (let j = 0; j < 4; j++) {
-      const y = cy - (i + j / 4 - now) * step;
-      if (y < top || y > bot) continue;
-      const near = Math.max(0, 1 - Math.abs(y - cy) / (h * 0.52));
-      c.fillStyle = `rgba(244,213,156,${j ? 0.45 * near : near})`;
-      c.fillRect(x, y, (j ? 4 : 10) * u, Math.max(1, u));
-      if (!j && i !== floor) { c.font = `${11 * u}px "Palatino Linotype", Palatino, serif`; c.fillText(floorText(i), x + 15 * u, y); }
+  private trail(s: PlanView, floor: number, r: number) {
+    const { c } = this.face, n = this.steps.length;
+    c.fillStyle = IVORY(1);
+    this.steps.forEach((p, i) => {
+      if (p.z !== floor) return;
+      const x = (p.r - s.r) * P + p.x, y = (p.q - s.q) * D + p.y;
+      if (Math.hypot(x - s.x, y - s.zz) > VIEW) return;
+      c.globalAlpha = 0.75 * clamp((i + 1 + STEPS - n) / STEPS) ** 1.5;
+      c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+    });
+    c.globalAlpha = 1;
+  }
+
+  /** 向きに合わせて回る、方位の環 */
+  private ring(yaw: number, marks: Mark[], cx: number, cy: number, R: number, u: number) {
+    const { c } = this.face, mid = R - (RING / 2) * u;
+    c.save(); c.translate(cx, cy); c.rotate(yaw);
+    for (const [step, len, width, ink] of [[5, 3.5, 0.8, BRASS(0.6)], [15, 7, 1.2, GOLD(0.9)]] as const) {
+      c.beginPath(); c.lineWidth = width * u; c.strokeStyle = ink;
+      for (let d = 0; d < 360; d += step) {
+        if (d % 90 === 0 || (step === 5 && d % 15 === 0)) continue;
+        const a = (d * Math.PI) / 180, x = Math.sin(a), y = -Math.cos(a);
+        c.moveTo(x * (R - 3.5 * u), y * (R - 3.5 * u)); c.lineTo(x * (R - (3.5 + len) * u), y * (R - (3.5 + len) * u));
+      }
+      c.stroke();
     }
-    const fy = cy - (floor - now) * step, label = floorText(floor);
-    c.font = `700 ${(label.length > 3 ? 12 : 19) * u}px "Palatino Linotype", Palatino, serif`; c.fillStyle = '#fff1d6'; c.fillText(label, x + 15 * u, fy);
-    c.fillStyle = '#fff1d6'; c.beginPath(); c.moveTo(x - 2 * u, cy); c.lineTo(x - 9 * u, cy - 5 * u); c.lineTo(x - 9 * u, cy + 5 * u); c.closePath(); c.fill();
-    c.shadowBlur = 0;
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `700 ${14 * u}px ${TYPE}`;
+    ['N', 'E', 'S', 'W'].forEach((t, i) => { c.save(); c.rotate((i * TAU) / 4); c.translate(0, -mid); c.fillStyle = i ? GOLD(0.95) : '#fff6e2'; c.fillText(t, 0, u); c.restore(); });
+    c.restore();
+    for (const m of marks) { const a = m.at + yaw; jewel(c, cx + Math.sin(a) * mid, cy - Math.cos(a) * mid, 6.5 * u, m.kind === 'book'); }
+    // 正面の印
+    c.fillStyle = IVORY(1); c.beginPath(); c.moveTo(cx - 5.5 * u, cy - R - 6 * u); c.lineTo(cx + 5.5 * u, cy - R - 6 * u); c.lineTo(cx, cy - R + 3.5 * u); c.closePath(); c.fill();
+  }
+
+  /** 自分 */
+  private self(cx: number, cy: number, u: number) {
+    const { c } = this.face;
+    c.beginPath(); c.moveTo(cx, cy - 10 * u); c.lineTo(cx + 6.5 * u, cy + 6.5 * u); c.lineTo(cx, cy + 2.8 * u); c.lineTo(cx - 6.5 * u, cy + 6.5 * u); c.closePath();
+    c.strokeStyle = 'rgba(0,0,0,.85)'; c.lineWidth = 2.6 * u; c.lineJoin = 'round'; c.stroke(); c.fillStyle = '#fff6e2'; c.fill();
+    c.beginPath(); c.moveTo(cx, cy - 10 * u); c.lineTo(cx + 6.5 * u, cy + 6.5 * u); c.lineTo(cx, cy + 2.8 * u); c.closePath(); c.fillStyle = 'rgba(176,124,52,.75)'; c.fill();
+  }
+
+  /** 動かない部分: 盤の地、環の縁、窓と環のあいだに並ぶ本の背 */
+  private engrave(c: CanvasRenderingContext2D, cx: number, cy: number, R: number, Rw: number, u: number) {
+    const g = c.createRadialGradient(cx, cy, 0, cx, cy, R);
+    g.addColorStop(0, 'rgba(26,18,10,.86)'); g.addColorStop(0.8, 'rgba(10,7,4,.84)'); g.addColorStop(1, 'rgba(7,5,3,.9)');
+    c.fillStyle = g; c.beginPath(); c.arc(cx, cy, R, 0, TAU); c.fill();
+    for (const [r, width, ink] of [[R, 1.6, GOLD(0.95)], [R - 3.5 * u, 0.7, BRASS(0.45)], [Rw + 1.5 * u, 1, BRASS(0.7)]] as const) { c.beginPath(); c.arc(cx, cy, r, 0, TAU); c.lineWidth = width * u; c.strokeStyle = ink; c.stroke(); }
+    c.strokeStyle = BRASS(0.55); c.lineWidth = 1.5 * u; c.beginPath();
+    const N = 30, wall = Rw * Math.cos(Math.PI / 6);
+    for (let s = 0; s < 6; s++) for (let i = 0; i < N; i++) {
+      const a = (s * TAU) / 6, t = ((i + 0.5) / N - 0.5) * Rw * 0.94, room = Math.sqrt(Rw * Rw - t * t) - wall - 3.5 * u, len = room * (0.55 + 0.45 * hash01(84, s, i));
+      if (len < 1.5 * u) continue;
+      const p = (d: number): [number, number] => [cx + Math.cos(a) * d - Math.sin(a) * t, cy + Math.sin(a) * d + Math.cos(a) * t];
+      c.moveTo(...p(wall + 2.5 * u)); c.lineTo(...p(wall + 2.5 * u + len));
+    }
+    c.stroke();
   }
 }

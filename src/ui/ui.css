@@ -66,97 +66,151 @@ input:checked::after { transform: scale(1); }
 input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { background: var(--glow); }
 label:has(input:focus-visible) { outline: 1px solid var(--glow); outline-offset: 4px; }
 
-/* ── 館内 ── */
-#hud { position: fixed; inset: 0; z-index: 2; pointer-events: none; transition: opacity .5s; }
+/* ── 館内 ── 真鍮の計器。弧・盤・階段はキャンバス（compass.ts・floorplan.ts・stairgauge.ts）、印章は seal.ts が彫る */
+#hud { --type-en: "Palatino Linotype", Palatino, "Book Antiqua", "Times New Roman", serif; --halo: 0 0 10px #000, 0 0 4px #000, 0 1px 2px #000;
+  position: fixed; inset: 0; z-index: 2; pointer-events: none; transition: opacity .5s; }
+html:not(.touch) #hud { zoom: .9; } /* 館内の表示をまとめて縮める倍率。計器どうしのつり合いは、これだけでは変わらない */
 #hud.off, body:has(#title:not(.hidden)) #hud { opacity: 0; }
-#cross { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; overflow: visible; }
-#cross path { fill: none; stroke: var(--glow); stroke-width: 1.1; stroke-dasharray: 100; stroke-dashoffset: 100; opacity: 0; transform: scale(1.7) rotate(-30deg);
-  transition: stroke-dashoffset .45s var(--out), transform .45s var(--out), opacity .25s; }
-#cross circle { fill: rgba(236, 226, 207, .5); transition: fill .3s; }
-#cross.on path { stroke-dashoffset: 0; opacity: .95; transform: none; }
-#cross.on circle { fill: var(--glow); }
-#hint { position: absolute; left: calc(50% + 74px); top: calc(50% + 34px); padding: .7rem 0 0 .2rem; opacity: 0; transform: translateX(-10px);
-  text-shadow: 0 0 8px #000, 0 0 3px #000, 0 1px 1px #000; transition: opacity .2s, transform .4s var(--out); }
-#hint::before { content: ""; position: absolute; left: -59px; top: 0; width: 62px; height: 1px; background: linear-gradient(90deg, transparent, var(--glow)); transform-origin: 100% 50%; transform: rotate(20deg); }
-#hint::after { content: ""; position: absolute; left: 3px; top: 0; width: 15rem; height: 1px; background: linear-gradient(90deg, var(--glow), transparent); }
-#hint .act::before { content: ""; position: absolute; z-index: -1; inset: -1.6rem -4rem -2rem -3rem; background: radial-gradient(closest-side, rgba(5, 3, 2, .82), rgba(5, 3, 2, .5) 60%, transparent); }
-#hint.on { opacity: 1; transform: none; }
-#hint .spine { font-size: 1.5rem; letter-spacing: .16em; color: #fff4dd; }
-#hint .where { margin-top: .2rem; font-size: .875rem; letter-spacing: .1em; color: var(--ink); }
-#hint .act { display: flex; align-items: center; gap: .6rem; margin-top: .7rem; font-size: .875rem; letter-spacing: .1em; color: var(--ink); }
-
 canvas#gl.free { cursor: none; }
-#compass { position: absolute; left: 50%; top: 1.6rem; width: 40rem; max-width: 70vw; height: 5.4rem; transform: translateX(-50%); }
+#hud kbd { height: 1.75rem; min-width: 2.25rem; padding: 0 .65rem; border: 0; border-radius: 0; font: 700 .8125rem/1 var(--type-en); color: #1a1108; text-shadow: none; background: linear-gradient(#f7deab, #c9a063 55%, #a57b3c); clip-path: var(--cut); }
 
-/* いまいる室: 紋章・名・方角 */
-#loc { position: absolute; left: 3.2rem; bottom: 3rem; display: flex; align-items: center; gap: 1.5rem; text-shadow: 0 0 10px #000, 0 0 4px #000, 0 1px 2px #000; opacity: .72; transition: opacity 1.6s; }
+/* 四隅の鉤 */
+#frame { position: absolute; inset: .9rem; opacity: .8; }
+#frame svg { position: absolute; left: 0; top: 0; width: 9.4rem; height: 6rem; overflow: visible; fill: none; stroke: var(--glow); stroke-width: 1.2; -webkit-mask: radial-gradient(circle at 0 0, #000 30%, transparent 92%); mask: radial-gradient(circle at 0 0, #000 30%, transparent 92%); }
+#frame svg:nth-child(2n) { left: auto; right: 0; transform: scaleX(-1); }
+#frame svg:nth-child(n + 3) { top: auto; bottom: 0; transform: scaleY(-1); }
+#frame svg:nth-child(4) { transform: scale(-1); }
+#frame .thin { stroke: var(--brass); stroke-width: .8; opacity: .8; }
+#frame .gem { fill: #0d0905; }
+
+/* 照準 */
+#cross { position: absolute; left: 50%; top: 50%; width: 4rem; height: 4rem; margin: -2rem 0 0 -2rem; overflow: visible; fill: none; stroke: var(--glow); stroke-width: 1.2; stroke-linecap: round; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .9)); }
+#cross circle { fill: var(--ink); stroke: none; opacity: .75; transition: opacity .3s, fill .3s; }
+#cross .claws { opacity: .34; transform: rotate(-60deg) scale(.36); transition: transform .5s var(--out), opacity .3s; }
+#cross .hex { stroke-dasharray: 100; stroke-dashoffset: 100; opacity: 0; transition: stroke-dashoffset .5s var(--out), opacity .2s; }
+#cross .in { stroke-width: .9; opacity: 0; transform: rotate(60deg) scale(1.6); transition: transform .6s var(--out), opacity .25s; }
+#cross.on .claws { opacity: 1; transform: none; }
+#cross.on .hex { stroke-dashoffset: 0; opacity: 1; }
+#cross.on .in { opacity: .7; transform: none; }
+#cross.on circle { fill: #fff4dd; opacity: 1; }
+
+/* 見つめた本の札。照準の六角の角から引き出す */
+#hint { position: absolute; z-index: 1; left: calc(50% + 4.625rem); top: calc(50% + 2.69rem); min-width: 19rem; padding: 1.05rem 3rem 1.15rem 1.35rem; opacity: 0; transform: translate(-14px, -8px); text-shadow: 0 0 6px #000, 0 1px 1px #000; transition: opacity .2s, transform .45s var(--out);
+  background: linear-gradient(90deg, var(--glow), rgba(201, 160, 99, .5) 45%, transparent) 0 0 / 100% 1px, linear-gradient(90deg, var(--line2), transparent 70%) 0 5px / 100% 1px, linear-gradient(var(--glow), transparent) 0 0 / 1px 100%, linear-gradient(90deg, rgba(8, 6, 4, .9), rgba(8, 6, 4, .74) 62%, rgba(8, 6, 4, 0)); background-repeat: no-repeat; }
+#hint::before { content: ""; position: absolute; right: 100%; top: 0; width: 3.5rem; height: 1px; background: linear-gradient(90deg, rgba(244, 213, 156, .35), var(--glow)); transform-origin: 100% 50%; transform: rotate(30deg); }
+#hint::after { content: ""; position: absolute; left: -5px; top: -5.5px; width: 10px; height: 11.5px; background: var(--glow); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+#hint.on { opacity: 1; transform: none; }
+#hint .spine { font: 1.875rem/1.15 var(--type-en); letter-spacing: .14em; white-space: nowrap; color: #fff6e2; }
+#hint .find { display: flex; align-items: flex-end; gap: 1rem; margin-top: .75rem; }
+#hint .find svg { flex: none; display: block; overflow: visible; }
+#hint .plan { width: 3.3rem; height: 3.3rem; margin: 0 0 -.15rem -.2rem; }
+#hint .plan .p-wall { stroke-width: 2.4; }
+#hint .plan .p-shelf { fill: rgba(201, 160, 99, .3); }
+#hint .row { width: 14.6rem; }
+#hint .row .e-book { fill: rgba(201, 160, 99, .26); stroke: rgba(214, 180, 122, .6); }
+#hint .foot { display: flex; align-items: center; gap: 1.6rem; margin-top: .8rem; font-size: .875rem; letter-spacing: .08em; white-space: nowrap; color: var(--ink); }
+#hint .act { display: flex; align-items: center; gap: .6rem; }
+
+/* 方位の弧 */
+#compass { position: absolute; left: 50%; top: -1rem; width: 60rem; max-width: 76vw; height: 10.5rem; transform: translateX(-50%); background: radial-gradient(50% 74% at 50% 40%, rgba(5, 3, 2, .74), rgba(5, 3, 2, .42) 60%, transparent); }
+
+/* いまいる室: 印章・名・請求記号 */
+#loc { position: absolute; left: 2.5rem; bottom: 2.3rem; display: flex; align-items: center; gap: 1.5rem; text-shadow: var(--halo); opacity: .84; transition: opacity 1.6s; }
 #loc.on { opacity: 1; transition-duration: .3s; }
-#loc::before { content: ""; position: absolute; z-index: -1; inset: -3rem -6rem -3rem -4rem; background: radial-gradient(closest-side, rgba(5, 3, 2, .74), rgba(5, 3, 2, .4) 62%, transparent); }
+#loc::before { content: ""; position: absolute; z-index: -1; inset: -3rem -7rem -4rem -5rem; background: radial-gradient(closest-side, rgba(5, 3, 2, .82), rgba(5, 3, 2, .5) 62%, transparent); }
 #loc p { margin: 0; white-space: nowrap; }
-#loc .sigil { flex: none; width: 11.6rem; height: 11.6rem; color: var(--glow); overflow: visible; fill: none; filter: drop-shadow(0 0 9px rgba(244, 196, 110, .22)); }
-#loc .rim { stroke: var(--glow); stroke-width: .034; fill: rgba(9, 6, 3, .8); stroke-dasharray: 100; animation: loc-cut 1.2s var(--out) both; }
+#loc .seal { position: relative; flex: none; width: 16.4rem; height: 16.4rem; color: var(--glow); }
+#loc .seal svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: none; }
+#loc .seal .line { stroke: var(--line2); stroke-width: .011; }
+#loc .dial { animation: seal-open 1.8s var(--out) both, seal-spin 180s linear infinite; }
+#loc .dial .fine { stroke: rgba(214, 180, 122, .5); stroke-width: .01; }
+#loc .dial .main { stroke: var(--glow); stroke-width: .014; }
+#loc .dial .gem { fill: var(--glow); }
+#loc .edge { animation: seal-open 1.4s var(--out) both .1s; }
+#loc .legend { font-family: var(--type-en); animation: seal-open 1.6s var(--out) both .15s, seal-spin 240s linear infinite reverse; }
+#loc .legend text { fill: #f7e3b8; }
+#loc .sigil { filter: drop-shadow(0 0 9px rgba(244, 196, 110, .26)); }
+#loc .rim { stroke: var(--glow); stroke-width: .034; fill: rgba(9, 6, 3, .86); stroke-dasharray: 100; animation: loc-cut 1.2s var(--out) both; }
 #loc .cut { animation: loc-turn 1.8s var(--out) both .1s; }
-#loc .txt { font-family: "Palatino Linotype", Palatino, "Book Antiqua", "Times New Roman", serif; }
-#loc .zone { font-size: .8125rem; letter-spacing: .2em; text-transform: uppercase; color: var(--brass); animation: loc-in .8s var(--out) both .1s; }
-#loc .of { margin-top: .55rem; font-size: 1rem; line-height: 1.2; font-style: italic; letter-spacing: .06em; color: var(--ink); animation: loc-in 1s var(--out) both .2s; }
+#loc .rivets { fill: #0d0905; stroke: var(--glow); stroke-width: .02; animation: veil-in .8s ease both .7s; }
+#loc .txt { font-family: var(--type-en); }
+#loc .zone { display: flex; align-items: center; gap: .7rem; font-size: .8125rem; letter-spacing: .22em; text-transform: uppercase; color: var(--glow); animation: loc-in .8s var(--out) both .1s; }
+#loc .zone::before { content: ""; width: .55rem; height: .64rem; background: var(--glow); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+#loc .of { margin-top: .6rem; font-size: 1.0625rem; line-height: 1.2; font-style: italic; letter-spacing: .06em; color: var(--ink); animation: loc-in 1s var(--out) both .2s; }
 #loc .of:empty { display: none; }
-#loc .en { font-size: 2rem; line-height: 1.2; letter-spacing: .04em; color: #fff4dd; animation: loc-in 1s var(--out) both .28s; }
-#loc .at { margin-top: .15rem; font-size: 1.125rem; line-height: 1.3; font-style: italic; letter-spacing: .06em; color: var(--glow); animation: loc-in 1s var(--out) both .36s; }
+#loc .en { font-size: 2.5rem; line-height: 1.15; letter-spacing: .03em; color: #fff6e2; animation: loc-in 1s var(--out) both .28s; }
+#loc .at { margin-top: .2rem; font-size: 1.25rem; line-height: 1.3; font-style: italic; letter-spacing: .06em; color: var(--glow); animation: loc-in 1s var(--out) both .36s; }
 #loc .at:empty { display: none; }
-#loc .ax { display: flex; margin-top: .75rem; padding-top: .7rem; animation: loc-in 1s var(--out) both .45s;
-  background: linear-gradient(90deg, var(--brass), transparent) 0 0 / 100% 1px no-repeat; }
-#loc .ax div + div { margin-left: 1.1rem; padding-left: 1.1rem; border-left: 1px solid var(--line2); }
-#loc .ax b { display: block; font-size: 1.5rem; line-height: 1.1; font-weight: 400; letter-spacing: .06em; white-space: nowrap; color: #fff4dd; }
+#loc .ax { display: flex; gap: 1.5rem; margin-top: .8rem; padding-top: .85rem; animation: loc-in 1s var(--out) both .45s;
+  background: linear-gradient(90deg, var(--glow), rgba(201, 160, 99, .5) 40%, transparent) 0 0 / 100% 1px no-repeat, linear-gradient(90deg, var(--line2), transparent 60%) 0 4px / 100% 1px no-repeat; }
+#loc .tab { display: flex; align-items: center; gap: .6rem; }
+#loc .tab svg { flex: none; width: 2.1rem; height: 2.1rem; fill: none; stroke: var(--glow); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#loc .tab .hex { stroke: var(--line2); stroke-width: 1; fill: rgba(9, 6, 3, .7); }
+#loc .tab .on { fill: var(--dim); stroke: none; }
+#loc .ax b { display: block; font-size: 1.5rem; line-height: 1.1; font-weight: 400; letter-spacing: .05em; white-space: nowrap; color: #fff6e2; }
 #loc .ax b i { font-style: normal; font-weight: 700; color: var(--glow); }
 #loc .ax b i::after { content: "·"; margin: 0 .12em; }
-#loc .ax span { display: block; margin-top: .25rem; font-size: .75rem; letter-spacing: .1em; color: var(--dim); }
+#loc .ax span { display: block; margin-top: .15rem; font-size: .8125rem; letter-spacing: .1em; white-space: nowrap; color: #c9baa0; }
 #loc .ax.long b { font-size: 1rem; }
-#loc .ax .nil b { color: var(--faint); }
+#loc .ax .nil b { color: var(--dim); }
 @keyframes loc-cut { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
 @keyframes loc-turn { from { opacity: 0; transform: rotate(-60deg) scale(.5); } to { opacity: 1; transform: none; } }
 @keyframes loc-in { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+@keyframes seal-open { from { opacity: 0; transform: rotate(-50deg) scale(.72); } to { opacity: 1; transform: none; } }
+@keyframes seal-spin { to { rotate: 360deg; } }
 
-/* 足元の平面図・階・空気 */
-#chart { position: absolute; right: 2.4rem; bottom: 2.6rem; width: 18.5rem; text-shadow: 0 0 8px #000, 0 0 3px #000; }
-#plan { display: block; width: 100%; height: 14.5rem; }
-#gauges { display: flex; gap: 1rem; width: 14.5rem; margin: .7rem 0 0 .4rem; }
-#gauges div { flex: 1; }
-#gauges span { font-size: .75rem; letter-spacing: .12em; color: var(--ink); }
-#gauges i { --v: 0; display: block; height: 3px; margin-top: .3rem; background: rgba(214, 180, 122, .25); position: relative; }
-#gauges i::after { content: ""; position: absolute; inset: 0; background: var(--glow); transform-origin: 0 50%; transform: scaleX(var(--v)); transition: transform .8s; }
-#tally { margin: .6rem 0 0 .4rem; font-size: .8125rem; letter-spacing: .08em; color: var(--dim); font-variant-numeric: tabular-nums; }
-
-#title .foot .place { font-family: "Palatino Linotype", Palatino, "Times New Roman", serif; font-size: 1.0625rem; white-space: pre; }
+/* 足元の盤と、階の計器 */
+#chart { position: absolute; right: 2.1rem; bottom: 2.2rem; display: grid; grid-template-columns: 17.4rem 7.2rem; column-gap: .1rem; text-shadow: var(--halo); }
+#chart::before { content: ""; position: absolute; z-index: -1; inset: -2.6rem -4rem -4rem; background: radial-gradient(closest-side, rgba(5, 3, 2, .78), rgba(5, 3, 2, .44) 66%, transparent); }
+#plan { display: block; width: 17.4rem; height: 17.4rem; }
+#stair { display: block; width: 7.2rem; height: 17.4rem; }
+#tally { grid-column: 1; display: flex; justify-content: center; gap: 1.6rem; margin-top: .55rem; white-space: nowrap; }
+#tally div { display: flex; align-items: baseline; gap: .55rem; }
+#tally span { font-size: .8125rem; letter-spacing: .1em; color: #c9baa0; }
+#tally b { font: 400 1.1875rem/1.2 var(--type-en); letter-spacing: .03em; font-variant-numeric: lining-nums tabular-nums; color: #fff6e2; }
 
 /* 区域の題 */
 #zone { position: absolute; left: 50%; top: 21%; transform: translateX(-50%); text-align: center; opacity: 0; text-shadow: 0 0 26px #000, 0 0 8px #000; }
 #zone.on { animation: zone 6.4s ease both; }
 #zone::before { content: ""; position: absolute; z-index: -1; inset: -3.5rem -14rem; background: radial-gradient(closest-side, rgba(5, 3, 2, .66), transparent); }
 #zone p { margin: 0; white-space: nowrap; }
-#zone .big { font: 400 min(3.5rem, 5vw)/1.25 "Palatino Linotype", Palatino, "Book Antiqua", "Times New Roman", serif; letter-spacing: .16em; text-indent: .16em; text-transform: uppercase; color: #fff4dd; }
+#zone .big { font: 400 min(3rem, 5vw)/1.25 var(--type-en); --gap: .16em; letter-spacing: var(--gap); text-transform: uppercase; color: #fff4dd; }
 #zone .big span { display: inline-block; }
 #zone .big .w { white-space: nowrap; }
+#zone .big .w > span { text-indent: var(--gap); } /* 字の両側を同じだけ空け、罫と中心をそろえる */
 #zone.on .big .w > span { animation: zone-ch 1.5s var(--out) both; animation-delay: calc(var(--i) * .045s + .3s); }
-#zone .mark { margin-top: .8rem; padding-top: .95rem; font: 1.125rem/1 "Palatino Linotype", Palatino, "Times New Roman", serif; letter-spacing: .2em; text-indent: .2em; white-space: pre; color: var(--glow);
-  background: linear-gradient(90deg, transparent, var(--brass) 30%, var(--brass) 70%, transparent) 50% 0 / 100% 1px no-repeat; }
+#zone .mark { margin-top: .75rem; padding-top: 1.1rem; font: 1.125rem/1 var(--type-en); letter-spacing: .2em; text-indent: .2em; white-space: pre; color: var(--glow);
+  background: linear-gradient(90deg, transparent, var(--glow) 30%, var(--glow) 70%, transparent) 50% 0 / 100% 1px no-repeat, linear-gradient(90deg, transparent 12%, var(--line2) 36%, var(--line2) 64%, transparent 88%) 50% 4px / 100% 1px no-repeat; } /* 左下の札と同じ二重の罫 */
 #zone.on .mark { animation: zone-rule 1.8s var(--out) both .5s; }
 @keyframes zone { 0%, 100% { opacity: 0; } 8%, 74% { opacity: 1; } }
 @keyframes zone-ch { from { opacity: 0; transform: translateY(.3em); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
 @keyframes zone-rule { from { opacity: 0; background-size: 0 1px; } to { opacity: 1; background-size: 100% 1px; } }
 
-#keys { position: absolute; left: 50%; bottom: 3rem; transform: translateX(-50%); display: flex; gap: 1.5rem; font-size: .8125rem; letter-spacing: .08em; white-space: nowrap; opacity: 0; transition: opacity 1.2s; text-shadow: 0 0 8px #000, 0 0 3px #000; }
-#keys.on { opacity: 1; }
-#keys span { display: flex; align-items: center; gap: .5rem; }
-
-#hud[data-level=light] #chart, #hud[data-level=off] :is(#chart, #compass, #loc, #zone, #keys) { display: none; }
-#hud[data-level=light] #loc:not(.on) { opacity: 0; }
-@media (max-width: 1340px) { #keys { bottom: auto; top: 7.6rem; } }
-html:not(.touch) #hud:has(#loc .ax.wide) #keys { bottom: auto; top: 7.6rem; } /* 長い請求記号が、下の中央まで伸びるので */
-@media (max-width: 860px) { #keys { display: none; } #chart { right: 1rem; } #loc { left: 1.4rem; } #loc .sigil { width: 7.4rem; height: 7.4rem; } #loc .en { font-size: 1.4rem; } }
-@media (max-width: 680px) { #chart { display: none; } }
-#notice { position: absolute; left: 50%; bottom: 10.4rem; transform: translate(-50%, 6px); display: flex; align-items: center; gap: .8rem; font-size: 1rem; letter-spacing: .16em;
-  white-space: nowrap; opacity: 0; text-shadow: 0 0 10px #000, 0 0 3px #000; transition: opacity .6s, transform .6s var(--out); }
+/* 操作の一覧と、知らせ */
+#keys { position: absolute; right: 2.6rem; top: calc(50% - 4rem); transform: translate(18px, -50%); display: flex; flex-direction: column; align-items: flex-end; gap: .45rem; padding: 1rem 1.1rem 1rem 6rem; font-size: .875rem; letter-spacing: .1em; white-space: nowrap; opacity: 0; text-shadow: var(--halo); transition: opacity 1.2s, transform 1.2s var(--out);
+  background: linear-gradient(transparent, var(--glow) 20%, var(--glow) 80%, transparent) 100% 0 / 1px 100% no-repeat, linear-gradient(transparent, var(--line2) 26%, var(--line2) 74%, transparent) calc(100% - 4px) 0 / 1px 100% no-repeat, radial-gradient(100% 62% at 100% 50%, rgba(8, 6, 4, .88), rgba(8, 6, 4, .74) 55%, transparent); }
+#keys.on { opacity: 1; transform: translate(0, -50%); }
+#keys > span { display: flex; flex-direction: row-reverse; align-items: center; gap: .8rem; }
+#notice { position: absolute; left: 50%; bottom: 16.6rem; transform: translate(-50%, 6px); display: flex; align-items: center; gap: .9rem; padding: .7rem 3.4rem; font-size: 1.0625rem; letter-spacing: .16em; white-space: nowrap; opacity: 0; text-shadow: var(--halo); transition: opacity .6s, transform .6s var(--out), bottom .4s var(--out);
+  background: linear-gradient(90deg, transparent, var(--glow) 30%, var(--glow) 70%, transparent) 0 0 / 100% 1px no-repeat, linear-gradient(90deg, transparent, var(--glow) 30%, var(--glow) 70%, transparent) 0 100% / 100% 1px no-repeat, linear-gradient(90deg, transparent, rgba(8, 6, 4, .84) 22%, rgba(8, 6, 4, .84) 78%, transparent); }
 #notice.on { opacity: 1; transform: translate(-50%, 0); }
+html:not(.touch) #hud:has(#hint.on) #notice { bottom: 10.4rem; } /* 本の札の下へよける */
+
+/* はじめて入ったとき、計器が組み上がる */
+#hud.wake #compass { animation: wake-top 1.8s var(--out) both .1s; }
+#hud.wake #plan { animation: wake-plan 1.8s var(--out) both .25s; }
+#hud.wake :is(#stair, #tally) { animation: veil-in 1.4s ease both .8s; }
+#hud.wake #frame { animation: wake-frame 1.8s var(--out) both; }
+@keyframes wake-top { from { opacity: 0; clip-path: inset(0 50%); } to { opacity: 1; clip-path: inset(0 0); } }
+@keyframes wake-plan { from { opacity: 0; transform: rotate(60deg) scale(.6); } to { opacity: 1; transform: none; } }
+@keyframes wake-frame { from { opacity: 0; transform: scale(1.06); } to { opacity: .8; transform: none; } }
+
+#hud[data-level=light] :is(#chart, #frame), #hud[data-level=off] :is(#chart, #compass, #loc, #zone, #keys, #frame) { display: none; }
+#hud[data-level=light] #loc:not(.on) { opacity: 0; }
+@media (max-width: 1180px) { #loc .seal { width: 12rem; height: 12rem; } #loc .en { font-size: 1.75rem; } #loc .ax { gap: 1rem; } #loc .tab svg { display: none; } }
+@media (max-width: 1500px) { #keys { gap: .2rem; top: calc(50% - 2.2rem); } #chart { transition: opacity .3s; } #hud:has(#hint.on) #chart { opacity: .22; } } /* 本の札が、右下の盤に届くので */
+@media (max-width: 1100px) { #chart { display: none; } }
+@media (max-width: 1100px), (max-height: 620px) { #keys { display: none; } }
 #perf { position: fixed; left: 10px; top: 10px; font: 11px/1.5 ui-monospace, Consolas, monospace; color: #9f9; background: rgba(0, 0, 0, .6);
   padding: 6px 8px; z-index: 3; white-space: pre; display: none; }
 
@@ -206,6 +260,7 @@ html:not(.touch) #hud:has(#loc .ax.wide) #keys { bottom: auto; top: 7.6rem; } /*
 @keyframes menu-in { from { opacity: 0; translate: -26px 0; } }
 
 #title .foot { position: absolute; left: 6.6vw; right: 6.6vw; bottom: 2.8rem; display: flex; align-items: baseline; gap: 2.4rem; padding-top: 1.1rem; border-top: 1px solid var(--line); font-size: .875rem; letter-spacing: .1em; color: var(--dim); cursor: default; }
+#title .foot .place { font-family: "Palatino Linotype", Palatino, "Times New Roman", serif; font-size: 1.0625rem; white-space: pre; }
 #title .foot .status { margin-left: auto; color: var(--glow); }
 
 #title .pane { position: absolute; z-index: 1; right: 6.6vw; top: 50%; width: min(37rem, 52vw); max-height: calc(100vh - 11rem); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--brass) transparent; box-sizing: border-box; padding: .4rem 1rem .4rem .4rem;
@@ -461,23 +516,25 @@ body:has(#title:not(.hidden)) #touch, body:has(#hud.off) #touch { opacity: 0; vi
 #touch [data-a=read].show { opacity: 1; visibility: visible; transform: none; }
 
 /* 指で操作するときの、館内の表示: 手の来ない上側へ寄せる */
-html.touch :is(#chart, #hint .act) { display: none; }
-html.touch #compass { top: calc(78px + env(safe-area-inset-top, 0px)); width: 92vw; max-width: 30rem; }
+html.touch :is(#chart, #frame, #hint .act, #hint .find, #loc .seal :is(.dial, .edge, .legend)) { display: none; }
+html.touch #compass { top: calc(50px + env(safe-area-inset-top, 0px)); width: 92vw; max-width: 30rem; }
 html.touch #loc { left: calc(1rem + env(safe-area-inset-left, 0px)); top: calc(10px + env(safe-area-inset-top, 0px)); bottom: auto; gap: .8rem; align-items: center; max-width: calc(100vw - 210px); }
-html.touch #loc .sigil { width: 3.7rem; height: 3.7rem; }
+html.touch #loc .seal { width: 3.7rem; height: 3.7rem; }
+html.touch #loc .sigil { inset: -25%; width: 150%; height: 150%; } /* 輪のぶんの余白を詰める */
 html.touch #loc :is(.zone, .of, .ax) { display: none; }
 html.touch #loc .en { font-size: 1.15rem; white-space: normal; }
 html.touch #loc .at { font-size: .875rem; white-space: normal; }
-html.touch #hint { left: calc(50% + 34px); }
+html.touch #hint { left: calc(50% + 34px); top: calc(50% + 34px); min-width: 0; padding: .7rem 0 .8rem .7rem; }
+html.touch #hint::before { display: none; }
 html.touch #hint .spine { font-size: 1.15rem; }
-html.touch #hint { width: calc(50vw - 50px); }
-html.touch #hint .where { line-height: 1.6; }
-html.touch #hint::after { width: 9rem; }
+html.touch #hint { width: calc(50vw - 40px); box-sizing: border-box; }
+html.touch #hint .where { font-size: .8125rem; line-height: 1.6; letter-spacing: 0; white-space: normal; }
 html.touch #zone { top: 30%; }
-html.touch #zone .big { white-space: normal; width: 86vw; font-size: min(2.4rem, 8vw); letter-spacing: .1em; }
+html.touch #zone .big { white-space: normal; width: 86vw; font-size: min(2.1rem, 7.4vw); --gap: .1em; }
 html.touch #zone::before { inset: -3rem 0; }
 html.touch #notice { bottom: calc(204px + env(safe-area-inset-bottom, 0px)); }
-html.touch #keys { display: flex; top: auto; bottom: calc(250px + env(safe-area-inset-bottom, 0px)); gap: 1.1rem; }
+html.touch #keys { display: flex; flex-direction: row; left: 50%; right: auto; top: auto; bottom: calc(250px + env(safe-area-inset-bottom, 0px)); flex-wrap: wrap; justify-content: center; gap: .6rem 1.1rem; width: max-content; max-width: 94vw; padding: 0; transform: translateX(-50%); background: none; }
+html.touch #keys > span { flex-direction: row; gap: .5rem; }
 
 /* 題 */
 html.touch #title .menu { left: calc(2.6rem + env(safe-area-inset-left, 0px)); }
@@ -495,9 +552,9 @@ html.touch #warp .axis input { font-size: 18px; }
 
 /* 横に持ったとき */
 @media (max-height: 480px) {
-  html.touch #compass { top: calc(14px + env(safe-area-inset-top, 0px)); width: 40vw; }
+  html.touch #compass { top: calc(-14px + env(safe-area-inset-top, 0px)); width: 40vw; }
   html.touch #loc { max-width: 27vw; }
-  html.touch #loc .sigil { width: 3rem; height: 3rem; }
+  html.touch #loc .seal { width: 3rem; height: 3rem; }
   html.touch #notice { bottom: calc(58px + env(safe-area-inset-bottom, 0px)); }
   html.touch #keys { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
   html.touch #title .menu { bottom: 4.6rem; display: grid; grid-template-columns: auto auto; justify-items: start; column-gap: 2.6rem; }
@@ -544,5 +601,5 @@ html.touch #warp .axis input { font-size: 18px; }
 
 @media (prefers-reduced-motion: reduce) {
   #zone.on { animation: zone 6.4s step-end both !important; }
-  *, *::before, *::after { animation-duration: .01s !important; animation-delay: 0s !important; transition-duration: .01s !important; }
+  *, *::before, *::after { animation-iteration-count: 1 !important; animation-duration: .01s !important; animation-delay: 0s !important; transition-duration: .01s !important; }
 }

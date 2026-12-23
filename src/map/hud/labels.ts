@@ -1,8 +1,9 @@
+import { t } from '../../i18n';
 import { smooth } from '../../util/math';
 import { P } from '../../world/layout';
 import { bearing, floorText } from '../../world/names';
-import { lengthText, sci } from '../scale';
-import { COOLC, FONT, GOLD, INK, shade, spaced, spacedC, txt } from './draw';
+import { floorsText, lengthText, sci } from '../scale';
+import { COOLC, FONT, GOLD, INK, shade, spaced, spacedC, spacedW, txt, txtW } from './draw';
 import { chapterSize, chapterY } from './chapter';
 import type { Label } from '../Map3D';
 import type { HudView } from './view';
@@ -53,7 +54,7 @@ export function drawLabels(v: HudView, labels: Label[]) {
       spaced(c, l.text, l.x + 34, l.y - 34, 1.5);
       c.fillStyle = INK(0.5 * la); c.font = `12px ${FONT}`; c.textBaseline = 'top';
       const roomsPerPx = v.zoom.Z - Math.log10(P);
-      if (roomsPerPx > 0.3) txt(c, `画面の 1 画素 ≈ ${sci(roomsPerPx)} 室ぶんの幅`, l.x + 34, l.y - 26);
+      if (roomsPerPx > 0.3) txt(c, t('map.pixelRooms', sci(roomsPerPx)), l.x + 34, l.y - 26);
       else txt(c, bearing(v.player.q, v.player.r, v.player.floor) || 'The First Hexagon', l.x + 34, l.y - 26);
     } else if (l.kind === 'floors') {
       drawFloors(v, l, la);
@@ -83,7 +84,7 @@ function drawFloors(v: HudView, l: Label, a: number) {
     c.beginPath(); c.moveTo(x, y); c.lineTo(x + len, y); c.stroke();
     if (k === 0) shade(c, x + 78, y, 92, 24, f * 0.9);
     c.font = `${k === 0 ? 13 : 10}px ${FONT}`; c.fillStyle = k === 0 ? GOLD(1 * f) : COOLC(0.95 * f);
-    if (k === 0) spaced(c, `第 ${floorText(n)} 階`, x + len + 8, y + 0.5, 1.5); else txt(c, floorText(n), x + len + 6, y + 0.5);
+    if (k === 0) spaced(c, t('map.floor', floorText(n)), x + len + 8, y + 0.5, 1.5); else txt(c, floorText(n), x + len + 6, y + 0.5);
   }
 }
 
@@ -93,7 +94,11 @@ function drawWhole(v: HudView, l: Label, a: number) {
   const c = v.c, r = Math.max(7, (l.r ?? 0) * 1.06), k = Math.SQRT1_2;
   c.strokeStyle = GOLD(0.55 * a); c.lineWidth = 0.9;
   c.setLineDash([2, 5]); c.beginPath(); c.arc(l.x, l.y, r, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
-  const w = v.narrow ? 172 : 190, ax = l.x + r * k, y = l.y - r * k, x = Math.min(ax, v.W - w - 40);
+  // 線の長さは、二行のうち長い方に合わせる
+  c.font = `13px ${FONT}`;
+  const subW = txtW(c, l.sub ?? '');
+  c.font = `${v.narrow ? 12 : 14}px ${FONT}`;
+  const w = Math.max(v.narrow ? 172 : 190, spacedW(c, l.text, 1.5) + 8, subW + 8), ax = l.x + r * k, y = l.y - r * k, x = Math.min(ax, v.W - w - 40);
   c.beginPath(); c.moveTo(ax, y); c.lineTo(x + 26, y - 26); c.lineTo(x + 26 + w, y - 26); c.stroke();
   shade(c, x + 30 + w / 2, y - 28, w * 0.8, 44, a);
   c.textAlign = 'left'; c.textBaseline = 'bottom';
@@ -118,16 +123,16 @@ function drawRoom4(v: HudView, l: Label, a: number) {
 }
 
 function drawTarget(v: HudView, l: Label & { behind?: boolean }) {
-  const c = v.c, t = v.target!;
+  const c = v.c, target = v.target!;
   const m = 70;
   const inside = l.a > 0.5 && !l.behind && l.x > m && l.x < v.W - m && l.y > m && l.y < v.H - m;
   const blink = 0.6 + 0.4 * Math.sin(v.time * 3.3);
   c.font = `13px ${FONT}`; c.textBaseline = 'bottom';
   if (inside) {
     c.fillStyle = COOLC(0.95); c.textAlign = 'left';
-    txt(c, '見つけた本', l.x + 16, l.y - 8);
+    txt(c, t('map.found'), l.x + 16, l.y - 8);
     c.fillStyle = COOLC(0.6); c.font = `12px ${FONT}`; c.textBaseline = 'top';
-    txt(c, t.floorText, l.x + 16, l.y + 2);
+    txt(c, floorsText(target), l.x + 16, l.y + 2);
     return;
   }
   const cx = v.W / 2, cy = v.H / 2;
@@ -142,7 +147,7 @@ function drawTarget(v: HudView, l: Label & { behind?: boolean }) {
   c.restore();
   c.fillStyle = COOLC(0.9); c.textAlign = ex > cx ? 'right' : 'left';
   const lx = ex - Math.cos(ang) * 32, ly = ey - Math.sin(ang) * 32;
-  txt(c, `見つけた本まで ${lengthText(t.ld)}`, lx, ly - 4);
+  txt(c, t('map.foundTo', lengthText(target.ld)), lx, ly - 4);
   c.fillStyle = COOLC(0.55); c.font = `12px ${FONT}`; c.textBaseline = 'top';
-  txt(c, t.floorText, lx, ly + 2);
+  txt(c, floorsText(target), lx, ly + 2);
 }

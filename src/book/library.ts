@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { TrueRoom } from '../world/far';
 import { ALPHABET } from '../world/layout';
 
@@ -61,10 +62,10 @@ export function normalize(input: string): { text: string; notes: string[] } {
     if (map[ch]) { out += map[ch]; notes.add(`${ch} → ${map[ch]}`); continue; }
     if (/[\n\r\t]/.test(ch)) { out += ' '; continue; }
     if (/[!?;:。．、，]/.test(ch)) { const c = /[、，;]/.test(ch) ? ',' : '.'; out += c; notes.add(`${ch} → ${c}`); continue; }
-    if (/[0-9]/.test(ch)) { notes.add('数字は使えないため省きました'); continue; }
-    if (/[\u3000-\u9fff\uff00-\uffef]/.test(ch)) { notes.add('この図書館の 25 記号に日本語はないため、日本語の文字は省きました'); continue; }
+    if (/[0-9]/.test(ch)) { notes.add(t('normalize.digits')); continue; }
+    if (/[\u3000-\u9fff\uff00-\uffef]/.test(ch)) { notes.add(t('normalize.japanese')); continue; }
     if (ch.trim() === '') { out += ' '; continue; }
-    notes.add(`「${ch}」は使えないため空白にしました`);
+    notes.add(t('normalize.unusable', ch));
     out += ' ';
   }
   return { text: out, notes: [...notes] };

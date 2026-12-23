@@ -1,5 +1,6 @@
 import type { Ambience } from '../audio/ambience';
 import { drawRoom, insideLibrary, newLot } from '../book/library';
+import { t } from '../i18n';
 import type { Player } from '../player/controls';
 import { DOOR, type BookRef, type Place, type Pose, type Trip } from '../state/persist';
 import type { Hud } from '../ui/hud';
@@ -53,11 +54,11 @@ export class Travel {
   private async toCoord(d: Destination) {
     const { warp } = this.o;
     if (d.far) {
-      warp.wait('図書館の中にある座標か、確かめています');
+      warp.wait(t('warp.checking'));
       const inside = await insideLibrary(d.full).catch(() => null);
       if (!warp.isOpen) return; // 待っているあいだに閉じた
       warp.wait(null);
-      if (!inside) { warp.status(inside === null ? '計算できませんでした。もう一度押してください' : '図書館の端を越えています。端は、中心からおよそ 10^611,364 室先です'); return; }
+      if (!inside) { warp.status(t(inside === null ? 'warp.computeFailed' : 'warp.outside')); return; }
       warp.status('');
     }
     this.go(d.room, d.far);
@@ -69,12 +70,12 @@ export class Travel {
     else if (d === 'back') { if (this.from) this.go(this.from.place, this.from.far, this.from.place); }
     else if (d === 'near') { const n = () => Math.floor(Math.random() * (2 * NEAR + 1)) - NEAR; this.go({ q: n(), r: n(), z: n() }, null); }
     else {
-      warp.wait('くじを引いています');
-      const lot = newLot(), t = await drawRoom(lot).catch(() => null);
+      warp.wait(t('warp.drawing'));
+      const lot = newLot(), drawn = await drawRoom(lot).catch(() => null);
       if (!warp.isOpen) return;
       warp.wait(null);
-      if (!t) { warp.status('計算できませんでした。もう一度押してください'); return; }
-      const { room, far } = locate(t, { kind: 'lot', lot });
+      if (!drawn) { warp.status(t('warp.computeFailed')); return; }
+      const { room, far } = locate(drawn, { kind: 'lot', lot });
       this.go(room, far);
     }
   }
@@ -82,22 +83,22 @@ export class Travel {
   private toBook(f: Found) { return this.go(f.room, f.far, facing(f.book), f.book); }
 
   /** 共有された行き先: 場所を計算してから移る。本の URL なら、着いてからその本を開く */
-  async follow(t: Trip) {
+  async follow(trip: Trip) {
     const { session, title, desk, search } = this.o;
     title.show(false);
     session.setMode('warp');
-    this.veil.textContent = '場所を計算しています';
+    this.veil.textContent = t('travel.locating');
     this.veil.classList.add('on');
     let to: { room: Room; far: Far | null } | null;
-    if ('lot' in t.via) { const { lot } = t.via; to = await drawRoom(lot).then((r) => locate(r, { kind: 'lot', lot }), () => null); }
-    else to = await search.runRef(t.via.find);
+    if ('lot' in trip.via) { const { lot } = trip.via; to = await drawRoom(lot).then((r) => locate(r, { kind: 'lot', lot }), () => null); }
+    else to = await search.runRef(trip.via.find);
     if (!to) {
       this.veil.classList.remove('on'); this.veil.textContent = '';
-      session.setMode('walk'); title.show(true); title.status('場所を計算できませんでした');
+      session.setMode('walk'); title.show(true); title.status(t('travel.failed'));
       return;
     }
-    const { room, far } = to, { d, book } = t;
-    await this.go({ q: room.q + d.q, r: room.r + d.r, z: room.z + d.z }, far, book ? facing(book) : t.pose, book);
+    const { room, far } = to, { d, book } = trip;
+    await this.go({ q: room.q + d.q, r: room.r + d.r, z: room.z + d.z }, far, book ? facing(book) : trip.pose, book);
     if (book) desk.openShared(book);
   }
 

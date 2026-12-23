@@ -25,12 +25,12 @@ export function spineTitle(b: BookId): string {
   return s;
 }
 
-/** 巨大な座標の短い表記: 123456…7890（611,365 桁） */
-export function shortCoord(s: string): string {
+/** 巨大な座標の短い表記: 123456…7890。digits = 略したときの、もとの桁数（略さなければ 0） */
+export function shortCoord(s: string): { num: string; digits: number } {
   const neg = s.startsWith('-');
   const d = neg ? s.slice(1) : s;
-  if (d.length <= 12) return s;
-  return `${neg ? '−' : ''}${d.slice(0, 6)}…${d.slice(-4)}（${d.length.toLocaleString('en-US')} 桁）`;
+  if (d.length <= 12) return { num: s, digits: 0 };
+  return { num: `${neg ? '−' : ''}${d.slice(0, 6)}…${d.slice(-4)}`, digits: d.length };
 }
 
 export { BOOK_PAGES };

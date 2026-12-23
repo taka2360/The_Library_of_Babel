@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { smooth } from '../../util/math';
 import { LANDMARKS, LOG_LIB_X, UNIVERSE_LOG, lengthText, niceLength, ratioText, supNum } from '../scale';
 import { AMB, COOLC, FONT, GOLD, INK, shade, spacedC, txt, txtW } from './draw';
@@ -17,7 +18,7 @@ export function drawReadout(v: HudView) {
   const y0 = v.short ? 30 : narrow ? 134 : 48;
   c.textAlign = 'center'; c.textBaseline = 'alphabetic';
   c.fillStyle = AMB(0.95); c.font = `13px ${FONT}`;
-  spacedC(c, '画面の幅', cx, y0, 5);
+  spacedC(c, t('map.width'), cx, y0, 5);
   const big = v.short ? 28 : narrow ? 32 : 56;
   const yb = y0 + big + 4;
   if (logW < 24) {
@@ -44,12 +45,13 @@ export function drawReadout(v: HudView) {
   let cmp = '';
   if (logW > UNIVERSE_LOG + 0.3) {
     const k = logW - UNIVERSE_LOG;
-    cmp = k < 6 ? `観測可能な宇宙の ${Math.round(Math.pow(10, k)).toLocaleString('en-US')} 倍` : `観測可能な宇宙の 10${supNum(Math.floor(k))} 倍`;
+    cmp = t('map.universeTimes', k < 6 ? Math.round(Math.pow(10, k)).toLocaleString('en-US') : `10${supNum(Math.floor(k))}`);
   } else {
     let best = LANDMARKS[0];
     for (const l of LANDMARKS) if (l.log <= logW + 0.15) best = l;
     const ratio = Math.pow(10, logW - best.log);
-    cmp = ratio < 1.5 ? `≈ ${best.name}の大きさ` : `≈ ${best.name}の ${ratio < 100 ? ratio.toFixed(1) : Math.round(ratio).toLocaleString('en-US')} 倍`;
+    const name = t(`landOf.${best.id}`);
+    cmp = ratio < 1.5 ? t('map.sizeOf', name) : t('map.timesOf', ratio < 100 ? ratio.toFixed(1) : Math.round(ratio).toLocaleString('en-US'), name);
   }
   c.fillStyle = INK(0.8); c.font = `${narrow ? 13 : 15}px ${FONT}`;
   txt(c, cmp, cx, yb + 29);
@@ -118,7 +120,7 @@ export function drawDecadeBar(v: HudView) {
   c.lineWidth = 0.6;
   c.beginPath(); c.moveTo(x0, y - 2); c.lineTo(x0 + 6, y - 18); c.lineTo(x0 + 26, y - 18); c.stroke();
   c.fillStyle = COOLC(0.9); c.textAlign = 'left'; c.textBaseline = 'bottom'; c.font = `12px ${FONT}`;
-  txt(c, `人から観測可能な宇宙まで 27 桁 ── この線の ${(27 / max * 100).toFixed(4)}%`, x0 + 30, y - 12);
+  txt(c, t('map.decades', (27 / max * 100).toFixed(4)), x0 + 30, y - 12);
   // 現在
   const xc = X(Math.min(max, logW));
   c.strokeStyle = AMB(0.9); c.lineWidth = 2;
@@ -126,7 +128,7 @@ export function drawDecadeBar(v: HudView) {
   c.fillStyle = GOLD(0.95);
   c.beginPath(); c.moveTo(xc, y - 3); c.lineTo(xc - 4.5, y - 10); c.lineTo(xc + 4.5, y - 10); c.closePath(); c.fill();
   c.fillStyle = INK(0.75); c.textAlign = 'right'; c.font = `12px ${FONT}`;
-  txt(c, `図書館の一辺 10${supNum(Math.floor(max))} m`, x1, y - 12);
+  txt(c, t('map.librarySideIs', `10${supNum(Math.floor(max))} m`), x1, y - 12);
   c.restore();
 }
 
@@ -166,7 +168,7 @@ export function drawScaleBar(v: HudView) {
     // 長さの物差しは意味を失う。かわりに縮尺の比
     c.font = `13px ${FONT}`; c.textBaseline = 'middle'; c.textAlign = 'center';
     c.fillStyle = INK(0.7);
-    txt(c, `縮尺　${ratioText(Z)}`, cx, by + 1);
+    txt(c, t('map.scaleRatio', ratioText(Z)), cx, by + 1);
   }
   c.restore();
 }

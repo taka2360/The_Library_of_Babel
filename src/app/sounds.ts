@@ -1,4 +1,5 @@
 import type { Ambience } from '../audio/ambience';
+import { t } from '../i18n';
 import type { Player } from '../player/controls';
 import type { Hud } from '../ui/hud';
 import { cellState } from '../world/anomaly';
@@ -34,12 +35,12 @@ export class Footing {
   /** 手すり際と、落ちているあいだの案内 */
   guide(dt: number, touch: boolean) {
     const { player, hud } = this, a = player.leap.action(player), key = touch ? '' : 'Space';
-    if (a === 'vault' && !this.atRail && player.leap.lift === 0 && this.hints < 3) { this.hints++; hud.notice('手すりを越えて、飛び降りる', 3.2, key); }
+    if (a === 'vault' && !this.atRail && player.leap.lift === 0 && this.hints < 3) { this.hints++; hud.notice(t('notice.vault'), 3.2, key); }
     else if (a === 'jump' && this.atRail && !player.auto.active) hud.quiet();
     this.atRail = a === 'vault';
     if (a !== 'grab') return;
     const before = this.fallen;
     this.fallen += dt;
-    if (before < 1.2 && this.fallen >= 1.2) hud.notice('手すりにつかまる', 1e5, key);
+    if (before < 1.2 && this.fallen >= 1.2) hud.notice(t('notice.grab'), 1e5, key);
   }
 }

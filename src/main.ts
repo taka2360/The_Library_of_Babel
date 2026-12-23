@@ -15,6 +15,7 @@ import { libraryReady } from './book/library';
 import { pickBook, type Hit } from './book/picking';
 import { Reader } from './book/reader';
 import { localIndex } from './book/text';
+import { setLang, t } from './i18n';
 import { MapView } from './map/MapView';
 import { setObstacles } from './player/collision';
 import { Player } from './player/controls';
@@ -42,6 +43,11 @@ import { createPropTable } from './world/props';
 import { SLOTS, VIEW_LAYER, type LibraryStreamer } from './world/streaming';
 
 // 部品を作ってつなぎ、毎フレーム動かす。ひとまとまりの仕事は app/ にある。
+
+// ── 言葉 ── 画面の部品を作る前に決める
+const settings = loadSettings();
+let language = settings.lang;
+setLang(language);
 
 // ── 描画 ──
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
@@ -76,9 +82,9 @@ const hud = new Hud();
 libraryReady.catch((e) => console.error('[babel] library worker', e));
 
 // ── 設定 ──
-const settings = loadSettings();
 const auto = new AutoQuality((q) => post.setQuality(q), startQuality);
 function applySettings() {
+  if (language !== settings.lang) setLang(language = settings.lang);
   player.settings.headBob = settings.headBob;
   player.settings.fov = settings.fov;
   player.settings.sensitivity = settings.sensitivity;
@@ -104,7 +110,7 @@ const title = new TitleUI(settings, applySettings, {
   warp: () => { audio.start(); travel.open(); },
   share: async () => {
     const url = place.url();
-    title.status(!url ? '座標が長すぎて、URL にできません' : await copyText(url) ? 'この場所の URL をコピーしました' : 'コピーできませんでした');
+    title.status(t(!url ? 'share.tooLong' : await copyText(url) ? 'share.placeCopied' : 'share.failed'));
   },
   home: () => { place.home(); desk.reaim(); },
   tick: () => audio.tick(),
@@ -126,7 +132,7 @@ const footing = new Footing(player, audio, hud, ear, () => clock.elapsedTime);
 const atmosphere = new Atmosphere({ renderer, camera, uniforms: material.uniforms, player, lamps, eye, drifts, dust, post });
 const sway = new Sway();
 const perf = new Perf(renderer, gpu, player);
-player.auto.onChange = (on) => { if (on) hud.notice('歩き続けています', 2.6, touch.on ? '' : 'R'); else hud.quiet(); };
+player.auto.onChange = (on) => { if (on) hud.notice(t('notice.walking'), 2.6, touch.on ? '' : 'R'); else hud.quiet(); };
 place.autosave(() => !!streamer, () => session.mode === 'walk');
 
 /** 題の画面から館内へ。共有された本や検索は、入ってすぐに開く */
@@ -167,7 +173,7 @@ canvas.addEventListener('mousedown', (e) => {
 });
 
 const QUALITY_KEYS: Record<string, Quality> = { Digit1: 'low', Digit2: 'medium', Digit3: 'high', Digit4: 'ultra' };
-const NEXT_HUD = { full: 'light', light: 'off', off: 'full' } as const, HUD_NAME = { full: 'すべて', light: '控えめ', off: 'なし' };
+const NEXT_HUD = { full: 'light', light: 'off', off: 'full' } as const;
 addEventListener('keydown', (e) => {
   if (e.code === 'F3') { e.preventDefault(); perf.toggle(); }
   if (session.mode !== 'walk' || !streamer || e.timeStamp <= session.resumedAt) return; // 閉じるのに押したキーを、もう一度受け取らない
@@ -181,7 +187,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyF') { e.preventDefault(); desk.openSearch(); }
   if (e.code === 'KeyH' && session.walking) {
     settings.hud = NEXT_HUD[settings.hud]; applySettings(); title.sync();
-    hud.notice(`館内の表示: ${HUD_NAME[settings.hud]}`, 1.8, 'H');
+    hud.notice(t('notice.hud', t(`hudLevel.${settings.hud}`)), 1.8, 'H');
   }
   const q = QUALITY_KEYS[e.code];
   if (q) { settings.quality = q; applySettings(); title.sync(); }
@@ -255,15 +261,15 @@ function frame() {
   if (streamer) updateLibrary(streamer, clock.elapsedTime, dt);
   if (map.isOpen && session.mode === 'map') return; // マップの裏は描かない（負荷を下げる）
   post.render(dt);
-  perf.update(dt, `${post.quality}${auto.enabled ? ' (自動)' : ''}`);
+  perf.update(dt, `${post.quality}${auto.enabled ? t('perf.auto') : ''}`);
 }
 
 async function init() {
   const low = startQuality === 'low';
-  const s = streamer = await buildLibrary({ renderer, materials, lamps, shadows, low, label: `gpu="${gpu}" quality=${post.quality}` }, (f) => title.loading('光を焼き付けています', f));
+  const s = streamer = await buildLibrary({ renderer, materials, lamps, shadows, low, label: `gpu="${gpu}" quality=${post.quality}` }, (f) => title.loading(t('loading.light'), f));
   s.onObstacles = setObstacles;
   // シェーダーは、描き始める前にまとめて用意する（はじめて異変の室が見えた瞬間に止まらないように）
-  title.loading('灯りをともしています', 0.96);
+  title.loading(t('loading.lamps'), 0.96);
   await maps.ready;
   await post.warmUp([...s.meshes, drifts.group, dust]);
   scene.add(drifts.group, dust, ...s.meshes, s.props.group);

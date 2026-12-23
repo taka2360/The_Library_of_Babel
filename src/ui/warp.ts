@@ -1,3 +1,4 @@
+import { onLangChange, translate, tx, type TextKey } from '../i18n';
 import { bearing, roomName } from '../world/names';
 import { hexPath, sigilSvg } from '../world/sigil';
 import { locate, parseAddress, parseAxis, type AxisKey, type Far, type Room, type TrueRoom } from '../world/far';
@@ -8,7 +9,7 @@ import { Emblem } from './emblem';
 export interface Destination { room: Room; far: Far | null; full: TrueRoom }
 export type Draw = 'near' | 'any' | 'back' | 'home';
 
-const AXES: [AxisKey, string, string][] = [['r', '東西', '東が正、西が負'], ['q', '南北', '南が正、北が負'], ['z', '上下', '上が正、下が負']];
+const AXES: [AxisKey, TextKey, TextKey][] = [['r', 'warp.eastWest', 'warp.eastWestSign'], ['q', 'warp.southNorth', 'warp.southNorthSign'], ['z', 'warp.upDown', 'warp.upDownSign']];
 
 export class WarpUI {
   el = document.createElement('div');
@@ -25,31 +26,32 @@ export class WarpUI {
   constructor() {
     this.el.id = 'warp';
     this.el.setAttribute('role', 'dialog');
-    this.el.setAttribute('aria-label', '別の室へ');
+    this.el.setAttribute('data-i18n-label', 'warp.title');
     this.el.innerHTML = `
       <div class="box">
         <div class="ask">
-          <h2>別の室へ</h2>
-          <p class="lead">座標は、はじめの六角形から数えた室の数。空けた欄は 0 とみなします。</p>
+          <h2 ${tx('warp.title')}></h2>
+          <p class="lead" ${tx('warp.lead')}></p>
           <form>
-            ${AXES.map(([k, t, sub]) => `<div class="axis"><label for="w-${k}">${t}<small>${sub}</small></label>
+            ${AXES.map(([k, name, sign]) => `<div class="axis"><label for="w-${k}"><span ${tx(name)}></span><small ${tx(sign)}></small></label>
               <input id="w-${k}" data-k="${k}" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="0" aria-describedby="w-${k}-e"><p class="err" id="w-${k}-e"></p></div>`).join('')}
-            <p class="note">道標のとおり「E·XII」とも、「-12」「10^100」とも書けます。「E·XII  N·III  A·IV」と貼り付けると、三つの欄に分かれます。</p>
-            <div class="row"><button type="submit" class="btn primary">この室へ行く</button><button type="button" class="btn" data-a="close">閉じる<span class="key">（Esc）</span></button></div>
+            <p class="note" ${tx('warp.note')}></p>
+            <div class="row"><button type="submit" class="btn primary" ${tx('warp.go')}></button><button type="button" class="btn" data-a="close"><span ${tx('common.close')}></span><span class="key" ${tx('common.escKey')}></span></button></div>
           </form>
         </div>
         <div class="answer">
           <div class="seal"><canvas aria-hidden="true"></canvas><div class="dest" aria-live="polite"></div></div>
-          <h3>座標を決めずに</h3>
+          <h3 ${tx('warp.elsewhere')}></h3>
           <div class="draws">
-            <button data-d="near">近くのどこか<small>はじめの六角形から 500 室以内</small></button>
-            <button data-d="any">図書館のどこか<small>およそ 61 万桁の座標から、くじで一つ</small></button>
-            <button data-d="back">さっきいた室<small></small></button>
-            <button data-d="home">はじめの六角形<small>すべての座標の中心</small></button>
+            <button data-d="near"><span ${tx('warp.near')}></span><small ${tx('warp.nearNote')}></small></button>
+            <button data-d="any"><span ${tx('warp.any')}></span><small ${tx('warp.anyNote')}></small></button>
+            <button data-d="back"><span ${tx('warp.back')}></span><small></small></button>
+            <button data-d="home"><span ${tx('warp.home')}></span><small ${tx('warp.homeNote')}></small></button>
           </div>
           <p class="status" role="status"></p>
         </div>
       </div>`;
+    translate(this.el);
     document.body.append(this.el);
     this.goBtn = this.el.querySelector('.primary')!;
     this.emblem = new Emblem(this.el.querySelector('canvas')!);
@@ -72,6 +74,7 @@ export class WarpUI {
     this.el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.code === 'Escape') this.close(); });
     this.el.addEventListener('mousedown', (e) => e.stopPropagation());
     this.preview();
+    onLangChange(() => this.preview()); // 欄の下の、読めないわけを書き直す
   }
   private get draws() { return this.el.querySelectorAll<HTMLButtonElement>('[data-d]'); }
   get isOpen() { return this.el.classList.contains('open'); }

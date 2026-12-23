@@ -1,6 +1,7 @@
+import { t } from '../../i18n';
 import { smooth } from '../../util/math';
 import { nearestWhole } from '../nest';
-import { FONT, GOLD, INK, SERIF, txt, txtW } from './draw';
+import { FONT, GOLD, INK, SERIF, txt, txtW, wrap } from './draw';
 import type { HudView } from './view';
 
 // 第Ⅶ層の、四次元の回転の目盛り。
@@ -27,19 +28,21 @@ export function drawDial(v: HudView) {
   const rr = deg > 360 ? 21 : 15;
   c.fillStyle = GOLD(1); c.beginPath(); c.arc(cx + Math.sin(turn) * rr, cy - Math.cos(turn) * rr, 2.6, 0, Math.PI * 2); c.fill();
   c.textBaseline = 'middle'; c.textAlign = 'right';
-  c.font = `12px ${FONT}`; c.fillStyle = INK(0.8); txt(c, '四次元の回転', cx - 36, cy);
+  c.font = `12px ${FONT}`; c.fillStyle = INK(0.8); txt(c, t('map.rotation'), cx - 36, cy);
   c.textAlign = 'left'; c.font = `16px ${SERIF}`; c.fillStyle = INK(0.92);
   txt(c, `${Math.round(deg)}°`, cx + 34, cy + 0.5);
   const w = txtW(c, '720°');
   c.font = `12px ${FONT}`; c.fillStyle = INK(0.7); txt(c, '/ 720°', cx + 40 + w, cy + 1);
   // ひとこと
   const x = v.rot4.crossed, since = x ? v.time - x.t : 99;
-  const msg = x && since < 7 ? (x.half ? '一周した。なのに、あなたの室はちょうど反対側にいる。' : '二周して、ようやく元に戻った。')
-    : v.rot4.touched ? '' : ['これが全体に見える。けれど、まだ引ける。', 'これも、全体ではなかった。', 'ドラッグで回す。ただし、これは三次元の回転ではない。'][nearestWhole(v.m3.G) - 1];
+  const msg = x && since < 7 ? t(x.half ? 'map.turnedOnce' : 'map.turnedTwice')
+    : v.rot4.touched ? '' : t((['map.dial1', 'map.dial2', 'map.dial3'] as const)[nearestWhole(v.m3.G) - 1] ?? 'map.dial1');
   if (msg) {
     c.globalAlpha = a * (x && since < 7 ? smooth(0, 0.6, since) * (1 - smooth(5.8, 7, since)) : 0.8);
     c.textAlign = 'center'; c.font = `14px ${FONT}`; c.fillStyle = INK(0.85);
-    txt(c, msg, cx, cy + (narrow ? 42 : -40));
+    // 狭い画面では折り返し、輪から遠い方へ行を足す
+    const lines = wrap(c, msg, v.W - 32);
+    lines.forEach((l, i) => txt(c, l, cx, cy + (narrow ? 42 + i * 19 : -40 - (lines.length - 1 - i) * 19)));
   }
   c.restore();
 }

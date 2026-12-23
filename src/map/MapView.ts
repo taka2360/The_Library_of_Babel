@@ -1,3 +1,4 @@
+import { translate, tx, type TextKey } from '../i18n';
 import { Chapters } from './chapters';
 import { drawChapter, drawChapterBand, drawFinale, drawToast } from './hud/chapter';
 import { drawDial } from './hud/dial';
@@ -24,7 +25,7 @@ import { Zoom } from './zoom';
 export interface MapPlayer { x: number; z: number; y: number; q: number; r: number; floor: number; yaw: number }
 
 /** 検索で見つけた本。座標は巨大なので、現在地からの差を「符号 と log10(m)」で持つ */
-export interface MapTarget { sx: number; lx: number; sz: number; lz: number; sy?: number; ly?: number; ld: number; floorText: string }
+export interface MapTarget { sx: number; lx: number; sz: number; lz: number; sy?: number; ly?: number; ld: number; /** 上下に隔たる階数の log10 */ lf?: number }
 
 const ICONS = {
   view: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 5.5l2.2 6.5L12 18.5 9.8 12z"/></svg>',
@@ -33,7 +34,6 @@ const ICONS = {
   retreat: '<svg viewBox="0 0 24 24"><path d="M8 6l9 6-9 6z"/></svg>',
   stop: '<svg viewBox="0 0 24 24"><path d="M8 6v12M16 6v12"/></svg>',
 };
-const HINT = 'ドラッグで回転　·　右ドラッグで移動　·　右端の梯子で縮尺', HINT4 = 'ドラッグで四次元に回す　·　ホイールで縮尺';
 
 export class MapView {
   target: MapTarget | null = null;
@@ -70,14 +70,16 @@ export class MapView {
     this.el.append(this.gl, this.cv);
     this.buildButtons();
     this.hintEl = document.createElement('div');
-    this.hintEl.className = 'hint'; this.hintEl.textContent = HINT;
+    this.hintEl.className = 'hint'; this.hintEl.setAttribute('data-i18n', 'map.hint');
     this.el.appendChild(this.hintEl);
+    translate(this.el);
     document.body.appendChild(this.el);
     this.ctx = this.cv.getContext('2d')!;
     this.input = new MapInput(this.cv, this.zoom, this);
     this.zoom.onRetreat = (on) => {
       this.btns.retreat.classList.toggle('on', on);
-      this.btns.retreat.innerHTML = on ? `${ICONS.stop}<span>停止</span>` : `${ICONS.retreat}<span>後退</span>`;
+      this.btns.retreat.innerHTML = on ? `${ICONS.stop}<span ${tx('map.stop')}></span>` : `${ICONS.retreat}<span ${tx('map.retreat')}></span>`;
+      translate(this.btns.retreat);
     };
     this.chapters.onChange = (act) => this.onChapter?.(act);
     // 館内を歩いているあいだの、手の空いたときに済ませておく
@@ -91,25 +93,25 @@ export class MapView {
   get U() { return this.zoom.U; }
 
   private buildButtons() {
-    const group = (cls: string, items: [MapAction, string, string][]) => {
+    const group = (cls: string, items: [MapAction, string, TextKey][]) => {
       const g = document.createElement('div');
       g.className = `grp ${cls}`;
       for (const [k, html, title] of items) {
         const b = document.createElement('button');
-        b.className = 'btn'; b.innerHTML = html; b.title = title; b.setAttribute('aria-label', title);
+        b.className = 'btn'; b.innerHTML = html; b.setAttribute('data-i18n-title', title); b.setAttribute('data-i18n-label', title);
         b.addEventListener('click', () => this.action(k));
         g.appendChild(b);
         this.btns[k] = b;
       }
       this.el.appendChild(g);
     };
-    group('tr', [['view', ICONS.view, '視点を戻す'], ['close', ICONS.close, '閉じる']]);
-    group('br', [['retreat', `${ICONS.retreat}<span>後退</span>`, 'ゆっくり後退する（R）'], ['home', ICONS.here, '現在地（0）'], ['max', '全体', '図書館の全体（9）']]);
-    for (const [k, t, title, du] of [['zin', '+', '近づく（+）', -0.05], ['zout', '−', '離れる（−）', 0.05]] as const) {
+    group('tr', [['view', ICONS.view, 'map.resetView'], ['close', ICONS.close, 'common.close']]);
+    group('br', [['retreat', `${ICONS.retreat}<span ${tx('map.retreat')}></span>`, 'map.retreatTitle'], ['home', ICONS.here, 'map.home'], ['max', `<span ${tx('map.all')}></span>`, 'map.allTitle']]);
+    for (const [k, sign, title, du] of [['zin', '+', 'map.zoomIn', -0.05], ['zout', '−', 'map.zoomOut', 0.05]] as const) {
       const b = document.createElement('button');
-      b.className = 'btn zb'; b.textContent = t;
-      b.title = title;
-      b.setAttribute('aria-label', title);
+      b.className = 'btn zb'; b.textContent = sign;
+      b.setAttribute('data-i18n-title', title);
+      b.setAttribute('data-i18n-label', title);
       b.addEventListener('click', () => this.input.zoomBy(du));
       this.el.appendChild(b);
       this.btns[k] = b;
@@ -213,7 +215,8 @@ export class MapView {
     drawDial(v);
     if (this.input.in4d !== this.hint4) {
       this.hint4 = this.input.in4d;
-      this.hintEl.textContent = this.hint4 ? HINT4 : HINT;
+      this.hintEl.setAttribute('data-i18n', this.hint4 ? 'map.hint4' : 'map.hint');
+      translate(this.hintEl);
     }
   }
 }

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { FindRef } from '../state/persist';
 import { D, H, P } from './layout';
 
@@ -126,23 +127,23 @@ const MAX_DIGITS = 611_366;
 export function parseAxis(input: string, axis: AxisKey): { value: string; short: string } | { error: string } {
   let s = input.normalize('NFKC').replace(/[\s,_、]/g, '').replace(/[−‐–—ー]/g, '-').replace(/[・･•]/g, '·').replace(/[×✕]/g, 'x');
   if (!s || s === 'O') return { value: '0', short: '0' };
-  if (/…|\.\.\./.test(s)) return { error: '途中を略した座標からは、場所が決まりません' };
+  if (/…|\.\.\./.test(s)) return { error: t('coord.elided') };
   let neg = false;
   const head = s[0].toUpperCase(), side = SIDES[axis].findIndex((t) => t.includes(head));
   if (side >= 0) { neg = side === 1; s = s.slice(1).replace(/^·/, ''); }
-  else if (/^.·?[+-]?[\dIVXLCDM]/i.test(s) && Object.values(SIDES).flat().some((t) => t.includes(head))) return { error: `「${s[0]}」は、ほかの欄の向きです` };
+  else if (/^.·?[+-]?[\dIVXLCDM]/i.test(s) && Object.values(SIDES).flat().some((t) => t.includes(head))) return { error: t('coord.otherAxis', s[0]) };
   if (/^[+-]/.test(s)) { if (s[0] === '-') neg = !neg; s = s.slice(1); }
   let mag: string, short: string;
   const pow = s.match(/^(?:(\d+)x)?10\^(\d+)$/i), exp = s.match(/^(\d+)e(\d+)$/i), up = s.toUpperCase();
   if (pow || exp) {
     const m = ((pow ? pow[1] : exp![1]) ?? '1').replace(/^0+(?=\d)/, ''), k = Number(pow ? pow[2] : exp![2]);
     if (m === '0') return { value: '0', short: '0' };
-    if (m.length + k > MAX_DIGITS) return { error: '図書館の端を越えています' };
+    if (m.length + k > MAX_DIGITS) return { error: t('coord.beyond') };
     mag = m + '0'.repeat(k); short = `${m}e${k}`;
   } else if (/^\d+$/.test(s)) mag = short = s.replace(/^0+(?=\d)/, '');
   else if (/^[IVXLCDM]+(·[IVXLCDM]+)*$/.test(up)) mag = short = String(unroman(up));
-  else return { error: '読み取れません。整数・ローマ数字・10^100 の形で書いてください' };
-  if (mag.length > MAX_DIGITS) return { error: '図書館の端を越えています' };
+  else return { error: t('coord.unreadable') };
+  if (mag.length > MAX_DIGITS) return { error: t('coord.beyond') };
   const sign = neg && mag !== '0' ? '-' : '';
   return { value: sign + mag, short: sign + short };
 }

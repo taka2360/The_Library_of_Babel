@@ -1,4 +1,5 @@
 import { BOOKS } from '../world/cell';
+import { t } from '../i18n';
 import type { Player } from '../player/controls';
 import { slide } from '../player/collision';
 import { onFloor } from '../player/leap';
@@ -78,7 +79,8 @@ export class Whereabouts {
     this.pendingBook = book; this.pendingTrip = trip; this.pendingFind = trip ? null : readFind();
     if (place) {
       this.set(place, f);
-      this.title.setState(book ? `共有された本　${this.line(place)}　第 ${book.wall + 1} 壁 第 ${book.shelf + 1} 段 第 ${book.vol + 1} 巻` : `共有された場所　${this.line(place)}`);
+      const at = this.line(place);
+      this.title.setState(() => (book ? t('state.sharedBook', at, t('book.spot', book.wall + 1, book.shelf + 1, book.vol + 1)) : t('state.sharedPlace', at)));
       return;
     }
     if (saved) {
@@ -86,11 +88,11 @@ export class Whereabouts {
       setFar(saved.far);
       this.set(saved.place, saved.far);
     }
-    if (trip) this.title.setState(trip.book ? '共有された本　入ると、場所を計算して、その室へ移ります' : '共有された場所　入ると、場所を計算して、その室へ移ります');
+    if (trip) this.title.setState(() => t(trip.book ? 'state.tripBook' : 'state.tripPlace'));
     else if (this.pendingFind) {
-      const t = this.pendingFind.text;
-      this.title.setState(`共有された検索　「${t.length > 40 ? t.slice(0, 40) + '…' : t}」の書かれた本`);
-    } else if (saved) this.title.setState('前回の場所から');
+      const { text } = this.pendingFind;
+      this.title.setState(() => t('state.sharedSearch', text.length > 40 ? text.slice(0, 40) + '…' : text));
+    } else if (saved) this.title.setState(() => t('state.lastPlace'));
   }
 
   /** 館内ができたとき（本の位置は、それまで分からない）: 共有された本の前に立つ */
@@ -100,9 +102,9 @@ export class Whereabouts {
     this.set(FIRST);
     clearPlace();
     history.replaceState(null, '', location.pathname);
-    this.title.setState('');
+    this.title.setState();
     this.title.setPlace(this.line(this.current()));
-    this.title.status('はじめの六角形に戻りました');
+    this.title.status(t('state.wentHome'));
   }
 
   /** 一時停止の画面に、場所と歩いた距離を出す */
@@ -121,7 +123,7 @@ export class Whereabouts {
   private showWalked() {
     this.countWalk();
     const { m, rooms } = this.walked, d = m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
-    this.title.setWalked(m >= 10 ? `これまでに ${d} を歩き、${rooms.toLocaleString('en-US')} の室を通った` : '');
+    this.title.setWalked(() => (m >= 10 ? t('state.walked', d, rooms.toLocaleString('en-US')) : ''));
   }
 
   /** 自動の保存。ready = 館内ができているか、walking = 歩いているか */

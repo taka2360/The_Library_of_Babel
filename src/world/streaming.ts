@@ -39,9 +39,15 @@ function layoutSlots(): Slot[] {
     for (let dr = -2; dr <= 2; dr++) put(dr, 0, s * 2, 1);
     for (let dr = -1; dr <= 1; dr++) put(dr, 0, s * 3, 1);
   }
+  // 上の階の横通路の先。階段を上る途中で、基準の階が替わる（player/controls.ts の stairMove）より先に目が上の階へ出て、
+  // その階の小扉の奥が見える（描かないと、扉の向こうの壁も床もなく、外まで透けて見える）
+  for (let dq = -9; dq <= 9; dq++) { put(0, dq, 1, 1); put(-1, dq, 1, 1); }
+  // 上下の階の、小扉のすぐ奥。階段の穴越しにも見える
+  for (const dz of [-1, 1]) for (let dr = -2; dr <= 2; dr++) for (let dq = -1; dq <= 1; dq++) put(dr, dq, dz, 1);
   // 近景
   for (let dr = -1; dr <= 1; dr++) for (let dq = -1; dq <= 1; dq++) put(dr, dq, 0, 0);
   for (let dr = -1; dr <= 1; dr++) { put(dr, 0, 1, 0); put(dr, 0, -1, 0); }
+  for (let dr = -1; dr <= 0; dr++) for (const dq of [-1, 1]) put(dr, dq, 1, 0);
   for (const dz of [-3, -2, 2, 3]) put(0, 0, dz, 0);
   for (const [dr, dq, dz] of [[0, 0, 0], [-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]]) map.get(`${dr},${dq},${dz}`)!.hero = true;
   return [...map.values()];
